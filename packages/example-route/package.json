@@ -1,0 +1,10 @@
+{
+  "name": "@rrp/example-route",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./01-info.ts",
+  "dependencies": {
+    "react-route-profile": "workspace:*"
+  }
+}

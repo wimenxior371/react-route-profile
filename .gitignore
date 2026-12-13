@@ -3,3 +3,9 @@ dist
 *.log
 .DS_Store
 .env*
+!.env.example
+coverage/
+.expo/
+example-native/ios/
+example-native/android/
+*.tgz

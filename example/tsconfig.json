@@ -1,10 +1,13 @@
 {
-  "extends": "../tsconfig.json",
+  "extends": "../packages/react-route-profile/tsconfig.json",
   "compilerOptions": {
-    "baseUrl": ".",
-    "paths": {
-      "react-route-profile": ["../src"]
-    }
+    "types": [
+      "vite/client"
+    ]
   },
-  "include": ["src", "vite.config.ts", "vite-env.d.ts"]
+  "include": [
+    "src",
+    "vite.config.ts",
+    "vite-env.d.ts"
+  ]
 }

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { useMapHeader } from "react-route-profile";
 import { Element } from "react-scroll";
-import type { PartialTheme } from "../../src/theme";
+import type { PartialTheme } from "react-route-profile";
 import { ExampleHeader } from "./ExampleHeader";
 import { ExampleMap } from "./ExampleMap";
 import { Usage } from "./Usage";
@@ -49,12 +49,13 @@ function App() {
   const [themeKey, setThemeKey] = useState<keyof typeof themes>("default");
   const theme = useMemo(() => themes[themeKey], [themeKey]);
 
-  const { isHeaderReady, mapHeight, refHeader } = useMapHeader();
+  const { headerHeight, isHeaderReady, mapHeight, refHeader } = useMapHeader();
 
   return (
     <>
       <ExampleHeader
         refHeader={refHeader}
+        headerHeight={headerHeight ?? 0}
         themeKey={themeKey}
         themeKeys={Object.keys(themes)}
         onThemeChange={(key) => setThemeKey(key as keyof typeof themes)}
@@ -65,7 +66,7 @@ function App() {
       ) : null}
 
       <Element name="usage">
-        <Usage />
+        <Usage headerHeight={headerHeight ?? 0} />
       </Element>
     </>
   );

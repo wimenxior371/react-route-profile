@@ -1,7 +1,54 @@
+import { nativeTutorial, tutorial } from "@rrp/example-route";
+import { useEffect, useSyncExternalStore } from "react";
 import styles from "./App.module.css";
+import androidQr from "./assets/android-dev-client-qr.png";
+import iosSimulatorQr from "./assets/ios-simulator-dev-client-qr.png";
 
-export const Usage = () => (
-  <main className={styles.content}>
+const platforms = [
+  { label: "Web", anchor: "usage-web" },
+  { label: "Native", anchor: "usage-native" },
+] as const;
+
+function subscribeToHash(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+function getHash() {
+  return window.location.hash;
+}
+
+export function Usage({ headerHeight }: { headerHeight: number }) {
+  const hash = useSyncExternalStore(subscribeToHash, getHash);
+  const platform = hash === "#usage-native" ? "usage-native" : "usage-web";
+
+  useEffect(() => {
+    const initialGuide = platforms.find(({ anchor }) => `#${anchor}` === getHash());
+    if (initialGuide) document.getElementById(initialGuide.anchor)?.scrollIntoView();
+  }, []);
+
+  return (
+    <main className={styles.content}>
+      <nav aria-label="Usage platform" className={styles.usageSwitcher}>
+        {platforms.map(({ label, anchor }) => (
+          <a
+            key={anchor}
+            id={anchor}
+            href={`#${anchor}`}
+            aria-current={platform === anchor ? "location" : undefined}
+            style={{ scrollMarginTop: headerHeight + 16 }}
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+      {platform === "usage-native" ? <NativeUsage /> : <WebUsage />}
+    </main>
+  );
+}
+
+const WebUsage = () => (
+  <>
     <section>
       <h3>Overview</h3>
       <p>
@@ -17,13 +64,17 @@ export const Usage = () => (
 
     <section>
       <h3>Setup & usage</h3>
+      <p>Install the package and enable the Maps JavaScript API in Google Cloud.</p>
+      <pre className={styles.codeBlock}><code>bun add react-route-profile</code></pre>
       <div>
         1. Set your Google Maps API key via the{" "}
         <code className={styles.inlineCode}>apiKey</code> prop.
       </div>
       <pre className={styles.codeBlock}>
         <code>
-          {`const apiKey = process.env.VITE_GOOGLE_MAPS_API_KEY || "";
+          {`import { RouteMap } from "react-route-profile";
+
+const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
 
 <RouteMap apiKey={apiKey} route={myRoute} lang="en" />`}
         </code>
@@ -38,16 +89,9 @@ export const Usage = () => (
       </div>
       <pre className={styles.codeBlock}>
         <code>
-          {`const myRoute: RouteConfig = {
-  id: "01",
-  name: "Sample route",
-  center: { lat: 48.9, lng: 20.5 },
-  zoomHorizontal: 14,
-  zoomVertical: 12,
-  geoJson: myGeoJsonObject,
-  surface: [{ segment: [0, 1000], type: "asphalt" }],
-  routes: [{ id: "A12", color: "green", segment: [0, 1000] }],
-};`}
+          {`import { SurfaceType, type RouteConfig } from "react-route-profile";
+
+${tutorial.routeConfig}`}
         </code>
       </pre>
       <div>
@@ -63,7 +107,7 @@ export const Usage = () => (
       </div>
       <pre className={styles.codeBlock}>
         <code>
-          {`bunx fetch-elevation --in path/to/route.geojson --out path/to/route.elevation.json --samples 200 --key $GOOGLE_MAPS_API_KEY`}
+          {tutorial.elevationCommand}
         </code>
       </pre>
 
@@ -93,14 +137,7 @@ export const Usage = () => (
       </div>
       <pre className={styles.codeBlock}>
         <code>
-          {`const myGeoJsonObject = {
-  type: "FeatureCollection",
-  features: [
-    { type: "Feature", properties: { name: "Start", first: true }, geometry: { type: "Point", coordinates: [20.5, 48.9] } },
-    { type: "Feature", properties: { name: "Finish", last: true }, geometry: { type: "Point", coordinates: [20.6, 48.95] } },
-    // LineString for the route...
-  ]
-};`}
+          {tutorial.geoJson}
         </code>
       </pre>
       <div>
@@ -228,6 +265,144 @@ const myTheme: Theme = {
         </tbody>
       </table>
 
+      <SharedApi />
+
+      <h4>useMapHeader</h4>
+      <table className={styles.apiTable}>
+        <thead>
+          <tr>
+            <th>Return</th>
+            <th>Type</th>
+            <th>Description</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>refHeader</td>
+            <td>Ref&lt;HTMLDivElement&gt;</td>
+            <td>Attach to the sticky header element.</td>
+          </tr>
+          <tr>
+            <td>headerHeight</td>
+            <td>number</td>
+            <td>Measured header height (px), 0 until ready.</td>
+          </tr>
+          <tr>
+            <td>isHeaderReady</td>
+            <td>boolean</td>
+            <td>True once the header has been measured.</td>
+          </tr>
+          <tr>
+            <td>mapHeight</td>
+            <td>number | string</td>
+            <td>Height to pass to RouteMap.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </>
+);
+
+const nativeProps = [
+  ["route", "RouteConfig", "Render a single route."],
+  ["routes", "readonly RouteConfig[]", "Render one selected route from a list. Use with renderRoutePicker."],
+  ["renderRoutePicker", "(props: RoutePickerProps) => ReactNode", "Render the route choices in the map’s fullscreen picker."],
+  ["height?", "number", "Height of the embedded map in React Native layout units."],
+  ["style?", "StyleProp<ViewStyle>", "Style overrides for the map container."],
+  ["theme?", "PartialTheme", "Override map, marker, and profile styling."],
+  ["lang?", '"de" | "en" | "sk"', "Language for the built-in labels."],
+  ["mapType?", "MapType", "Map layer, such as satellite (the default) or standard."],
+  ["userLocation?", "{ latitude: number; longitude: number } | null", "Show the user marker and a center button that resets route selection to the location or the closest point on the route."],
+  ["allowFullscreen?", "boolean", "Set to false to keep the map embedded."],
+  ["defaultFullscreen?", "boolean", "Set to false to start embedded with fullscreen available."],
+  ["onClose?", "() => void", "Called when the fullscreen map is dismissed."],
+  ["onMapReady?", "MapViewProps['onMapReady']", "Called when the underlying map is ready."],
+];
+
+const expoBuildPage = "https://expo.dev/accounts/martinus33/projects/react-route-profile-example/builds";
+const devClientBuilds = [
+  {
+    title: "Android",
+    id: "012ab009-c660-4644-a0ec-533ff06274a4",
+    qr: androidQr,
+    action: "Open Android install page",
+    description: "Install the APK on a compatible Android phone, tablet, or emulator.",
+  },
+  {
+    title: "iOS Simulator",
+    id: "06ff1a51-2cb1-4dca-af54-b10913c74b42",
+    qr: iosSimulatorQr,
+    action: "Open iOS simulator build",
+    description: "Open the build on your Mac and use Expo Orbit to install it on an iPhone or iPad simulator. This build runs only in the simulator.",
+  },
+];
+
+function NativeUsage() {
+  return (
+    <>
+      <section>
+        <h3>Overview</h3>
+        <p>{nativeTutorial.overview}</p>
+      </section>
+      <section>
+        <h3>Expo development builds</h3>
+        <p>
+          These QR codes are for local development. They install Expo development clients for running
+          the native example with Metro on an iOS Simulator or Android emulator.
+        </p>
+        <div className={styles.devBuildGrid}>
+          {devClientBuilds.map(({ title, id, qr, action, description }) => (
+            <div key={id} className={styles.devBuildCard}>
+              <h4>{title}</h4>
+              <p>{description}</p>
+              <a href={`${expoBuildPage}/${id}`} className={styles.devBuildLink}>
+                <img src={qr} alt="" width={160} height={160} />
+                <span>{action}</span>
+              </a>
+            </div>
+          ))}
+        </div>
+        <p>
+          Each code opens an Expo build page. To run the example after installing the client,
+          clone the repository, start Metro from the repo root, and connect the client to it.
+        </p>
+        <pre className={styles.codeBlock}><code>{`bun install
+bun run example:native`}</code></pre>
+      </section>
+      <section>
+        <h3>Setup &amp; usage</h3>
+        {nativeTutorial.steps.map(({ title, description, examples, link }, index) => (
+          <div key={title} className={styles.nativeStep}>
+            <h4>{index + 1}. {title}</h4>
+            <p>{description}</p>
+            {link && <p><a href={link.href}>{link.label}</a></p>}
+            {examples.map((example) => (
+              <pre key={example} className={styles.codeBlock}><code>{example}</code></pre>
+            ))}
+          </div>
+        ))}
+      </section>
+      <section>
+        <h3>API</h3>
+        <h4>RouteMap</h4>
+        <table className={styles.apiTable}>
+          <thead>
+            <tr><th>Prop</th><th>Type</th><th>Description</th></tr>
+          </thead>
+          <tbody>
+            {nativeProps.map(([prop, type, description]) => (
+              <tr key={prop}><td>{prop}</td><td>{type}</td><td>{description}</td></tr>
+            ))}
+          </tbody>
+        </table>
+        <SharedApi />
+      </section>
+    </>
+  );
+}
+
+const SharedApi = () => (
+  <>
       <h4>RouteConfig</h4>
       <table className={styles.apiTable}>
         <thead>
@@ -343,39 +518,5 @@ const myTheme: Theme = {
           </tr>
         </tbody>
       </table>
-
-      <h4>useMapHeader</h4>
-      <table className={styles.apiTable}>
-        <thead>
-          <tr>
-            <th>Return</th>
-            <th>Type</th>
-            <th>Description</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>refHeader</td>
-            <td>Ref&lt;HTMLDivElement&gt;</td>
-            <td>Attach to the sticky header element.</td>
-          </tr>
-          <tr>
-            <td>headerHeight</td>
-            <td>number</td>
-            <td>Measured header height (px), 0 until ready.</td>
-          </tr>
-          <tr>
-            <td>isHeaderReady</td>
-            <td>boolean</td>
-            <td>True once the header has been measured.</td>
-          </tr>
-          <tr>
-            <td>mapHeight</td>
-            <td>number | string</td>
-            <td>Height to pass to RouteMap.</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-  </main>
+  </>
 );

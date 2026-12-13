@@ -1,0 +1,13 @@
+{
+  "build": {
+    "developmentClient": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development",
+      "bun": "1.4.5",
+      "ios": {
+        "simulator": true
+      }
+    }
+  }
+}

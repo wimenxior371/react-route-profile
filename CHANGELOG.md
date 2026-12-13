@@ -1,0 +1,27 @@
+# Changelog
+
+## 1.0.0
+
+### Native
+
+- Added `react-route-profile/native` for iOS and Android with native Google Maps and an interactive elevation profile. The package root guides React Native callers to the native import.
+- Added an edge-to-edge map that opens fullscreen by default, with configurable embedded mode, safe-area controls, and portrait and landscape layouts.
+- Added compact profile details, a fullscreen elevation profile, and matching close controls. Long profiles scroll horizontally with a fixed left axis and a cursor that follows scroll position. The elevation line stays above the surface and route strips.
+- Synchronized profile gestures, waypoint taps, and map taps. The moving marker follows route geometry and the camera smooths short lateral changes while recentering on sustained turns.
+- Added host-supplied location, nearest-route selection, a combined green marker for nearby positions, and a center button that resets profile selection.
+- Added a host-rendered route picker. Route selection and recentering are available from the fullscreen map and expanded profile.
+- Added an Expo tutorial with the package version, a tappable satellite preview, routes 01, 03, and 20, a sample on-route location, and app icons for both platforms.
+- Added EAS development-client scripts for the Android APK and iOS Simulator. The clients load the example from Metro.
+
+### Web
+
+- Removed the outline shown when clicking the elevation chart while retaining keyboard focus indicators.
+- Added Web and Native manuals to the Vite example with direct links for each guide. The Native guide includes Expo build QR codes and explains simulator support and Metro setup.
+
+### Shared library and tooling
+
+- Moved the library and examples into a Bun workspace with a single lockfile. Updated dependencies and documented Bun commands for development, examples, checks, and packaging.
+- Shared route preparation, profile detail formatting, themes, translations, waypoint artwork, surface textures, sample routes, and tutorial content. Distance formatting carries rounded meters into the next kilometer.
+- Packaged the web and native entry points, ESM and CommonJS builds, TypeScript declarations, web CSS, and the elevation CLI from one package.
+- Made elevation CLI errors actionable and documented that omitting `--out` writes elevation data into the input file.
+- Added automated tests for Web, Native, shared route and profile logic, and the elevation CLI. The coverage command checks for at least 90% line and function coverage across the library and CLI.

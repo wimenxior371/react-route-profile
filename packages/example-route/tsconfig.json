@@ -1,0 +1,6 @@
+{
+  "extends": "../react-route-profile/tsconfig.json",
+  "include": [
+    "01-info.ts"
+  ]
+}

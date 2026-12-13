@@ -1,10 +1,12 @@
+import { tutorial } from "@rrp/example-route";
 import type { Ref } from "react";
 import { Link } from "react-scroll";
-import { version } from "../../package.json";
+import { version } from "../../packages/react-route-profile/package.json";
 import styles from "./App.module.css";
 
 interface ExampleHeaderProps {
   refHeader: Ref<HTMLElement>;
+  headerHeight: number;
   themeKey: string;
   themeKeys: string[];
   onThemeChange: (themeKey: string) => void;
@@ -12,6 +14,7 @@ interface ExampleHeaderProps {
 
 export const ExampleHeader = ({
   refHeader,
+  headerHeight,
   themeKey,
   themeKeys,
   onThemeChange,
@@ -22,13 +25,10 @@ export const ExampleHeader = ({
         <h1 className={styles.title}>
           react-route-profile <span className={styles.version}>{version}</span>
         </h1>
-        <h2 className={styles.subtitle}>
-          A React component to alternate map + route profile, similar to
-          Trailforks, Outdooractive, Komoot, or Bikemap.
-        </h2>
+        <h2 className={styles.subtitle}>{tutorial.subtitle}</h2>
         <div className={styles.actions}>
           <div className={styles.scrollDown}>
-            <Link to="usage" smooth duration={1000}>
+            <Link to="usage" smooth duration={1000} offset={-headerHeight}>
               Scroll down for Usage
             </Link>
           </div>

@@ -208,3 +208,93 @@ h4 {
     font-size: 1em;
   }
 }
+
+.usageSwitcher {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #475569;
+  border-radius: 10px;
+  background: #141e33;
+}
+
+.usageSwitcher a {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 1em;
+  border-radius: 6px;
+  color: #e2e8f0;
+}
+
+.usageSwitcher a:hover {
+  background: #26364d;
+}
+
+.usageSwitcher a[aria-current] {
+  background: #84cc16;
+  color: #0b1224;
+}
+
+.usageSwitcher a:focus-visible {
+  outline: 2px solid #e2e8f0;
+  outline-offset: 2px;
+}
+
+.nativeStep h4 {
+  margin: 1.5em 0 0.5em;
+  font-size: 1em;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-shadow: none;
+}
+
+.content .apiTable {
+  overflow-wrap: anywhere;
+}
+
+@media (orientation: portrait) {
+  .usageSwitcher {
+    margin: 20px 20px 0;
+  }
+}
+
+.devBuildGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1em;
+  max-width: 48rem;
+}
+
+.devBuildCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 1em;
+  border: 1px solid #475569;
+  border-radius: 12px;
+  background: #141e33;
+}
+
+.devBuildCard h4 {
+  margin: 0;
+  font-size: 1em;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-shadow: none;
+}
+
+.devBuildCard p {
+  margin: 0.5em 0 1em;
+  flex: 1;
+}
+
+.devBuildLink {
+  display: inline-grid;
+  gap: 0.5em;
+  text-decoration: underline;
+}
+
+.devBuildLink img {
+  display: block;
+}

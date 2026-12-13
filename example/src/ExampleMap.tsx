@@ -1,7 +1,8 @@
+import "react-route-profile/index.css";
 import { RouteMap } from "react-route-profile";
-import type { PartialTheme } from "../../src/theme";
+import type { PartialTheme } from "react-route-profile";
 import styles from "./App.module.css";
-import { route01 } from "./data/01-info";
+import { route01 } from "@rrp/example-route";
 
 interface ExampleMapProps {
   apiKey: string;

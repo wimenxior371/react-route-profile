@@ -1,0 +1,31 @@
+{
+  "name": "react-route-profile-expo-example",
+  "private": true,
+  "version": "0.0.0",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start --dev-client --clear --port 8196",
+    "ios": "expo run:ios --port 8196",
+    "android": "expo run:android --port 8196",
+    "eas-build-android-devclient": "eas build --platform android --profile developmentClient",
+    "eas-build-ios-devclient": "eas build --platform ios --profile developmentClient",
+    "eas-build-post-install": "bun run --cwd .. build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@rrp/example-route": "workspace:*",
+    "expo": "~58.1.2",
+    "expo-dev-client": "~58.0.22",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-maps": "1.29.11",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-svg": "15.16.0",
+    "react-route-profile": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "typescript": "~6.0.3",
+    "@types/node": "^26.6.11"
+  }
+}
