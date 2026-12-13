@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- Replaced the Expo intro image with a preview of the example route and elevation profile, with a centered map button and a landscape layout.
+- Embedded the Android and iOS Simulator development-client QR codes in the README and documented how to refresh them.
+
 ## 1.0.1
 
 - Publish the package README for the npm listing and include the standalone Native guide in the package.
