@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Publish the package README for the npm listing and include the standalone Native guide in the package.
+- Document publishing directly from the package directory with Bun.
+
 ## 1.0.0
 
 ### Native

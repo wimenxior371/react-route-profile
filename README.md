@@ -59,11 +59,21 @@ The iOS development client targets the Simulator and does not require device reg
 
 Use bun outdated --recursive to review updates, bun update --recursive for compatible upgrades, and bunx expo install --check from example-native to verify SDK compatibility. Run the builds and coverage again after updating.
 
-From the repository root, build and verify the library before packing it locally.
+### Publish the package
 
-    bun run typecheck
-    bun run coverage
-    cd packages/react-route-profile
-    bun pm pack
+Build and verify the library from the repository root. Then preview the release files with the Bun version pinned in this workspace.
 
-The tarball contains the web and native entry points, TypeScript declarations, CSS, and the elevation CLI. After manual review, maintainers can publish the approved tarball separately with bun publish using their configured npm registry credentials.
+```sh
+bun run typecheck
+bun run coverage
+cd packages/react-route-profile
+bun publish --dry-run
+```
+
+Check that the file list includes `README.md`, `NATIVE.md`, both platform entry points, TypeScript declarations, web CSS, and the elevation CLI. Publish from this package directory so Bun includes the README metadata for the npm listing.
+
+```sh
+bun publish
+```
+
+Use `bun pm pack` from the package directory to create a tarball for local testing.
