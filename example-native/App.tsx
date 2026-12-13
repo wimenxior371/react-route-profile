@@ -8,6 +8,7 @@ import { RoutePicker } from "./RoutePicker";
 
 const INTRO_PADDING = 24;
 const routePreview = require("./assets/route-preview.jpg");
+const landscapeRoutePreview = require("./assets/route-preview-landscape.jpg");
 const sampleLocation = { latitude: 48.93426, longitude: 20.520014 };
 
 export default function App() {
@@ -62,10 +63,12 @@ export default function App() {
 }
 
 function MapPreview({ onPress }: { onPress: () => void }) {
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const isLandscape = width > height;
   const { top } = useSafeAreaInsets();
   const [offset, setOffset] = useState(80);
-  const previewHeight = Math.max(128, Math.round(height / 2 - top - INTRO_PADDING - offset));
+  const minimumPreviewHeight = isLandscape ? 200 : 128;
+  const previewHeight = Math.max(minimumPreviewHeight, Math.round(height / 2 - top - INTRO_PADDING - offset));
 
   return (
     <Pressable accessibilityRole="button" accessibilityLabel="Open route map"
@@ -73,7 +76,7 @@ function MapPreview({ onPress }: { onPress: () => void }) {
       style={[styles.preview, { height: previewHeight }]}>
       {({ pressed }) => (
         <>
-          <Image source={routePreview} resizeMode="cover" style={styles.previewImage} />
+          <Image source={isLandscape ? landscapeRoutePreview : routePreview} resizeMode="cover" style={styles.previewImage} />
           <View style={[styles.button, pressed && styles.buttonPressed]}>
             <Text style={styles.buttonText}>Open route map</Text>
           </View>
@@ -98,14 +101,15 @@ const styles = StyleSheet.create({
   title: { color: "#e2e8f0", fontSize: 28, fontWeight: "600" },
   version: { color: "#84cc16", fontSize: 21, fontWeight: "400" },
   subtitle: { color: "#7dd3fc", fontSize: 16 },
-  button: { position: "absolute", bottom: 12, right: 12, maxWidth: "90%", minHeight: 48, justifyContent: "center",
+  button: { maxWidth: "90%", minHeight: 48, justifyContent: "center",
     paddingHorizontal: 18, paddingVertical: 8, borderRadius: 8, backgroundColor: "#84cc16" },
   buttonPressed: { opacity: 0.8 },
   buttonText: { color: "#0b1224", fontSize: 16, fontWeight: "700" },
   preview: {
-    width: "100%", overflow: "hidden", borderRadius: 20, backgroundColor: "#141e33",
+    width: "100%", alignItems: "center", justifyContent: "center",
+    overflow: "hidden", borderRadius: 20, backgroundColor: "#141e33",
   },
-  previewImage: { width: "100%", height: "100%" },
+  previewImage: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
   section: { gap: 10 },
   heading: { color: "#7dd3fc", fontSize: 22, fontWeight: "600" },
   manualStep: { gap: 10 },

@@ -44,16 +44,22 @@ Build the library from the repository root, then run the following commands in e
 
 After installing the development build, use bun run example:native from the repository root to rebuild the library and start Metro on port 8196. The Expo example opens on a tutorial. Tap Open route map to explore the same initial route as on the web. Use the selector beside the close button to switch among routes 01, 03, and 20.
 
-The intro preview overlays route 01 on Sentinel-2 cloudless imagery by EOX IT Services GmbH, containing modified Copernicus Sentinel data from 2016. The imagery is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Imagery source](https://new.eox.at/2025/03/sentinel-2-cloudless-2024)
-
 ### EAS development builds
 
-The Expo example is linked to the [React Route Profile RN Example project](https://expo.dev/accounts/martinus33/projects/react-route-profile-example). Set the corresponding Maps SDK key in the project's EAS development environment to enable live Google Maps tiles. Run the scripts from the repository root after authenticating with EAS.
+Scan or click a QR code to open the Expo development build for your simulator or emulator. After installing the client, start Metro and connect the client to run the example.
+
+| Android emulator | iOS Simulator |
+| :---: | :---: |
+| <a href="https://expo.dev/accounts/martinus33/projects/react-route-profile-example/builds/012ab009-c660-4644-a0ec-533ff06274a4"><img src="https://raw.githubusercontent.com/wimenxior371/react-route-profile/main/example/src/assets/android-dev-client-qr.png" width="160" alt="QR code for the Android development client"></a> | <a href="https://expo.dev/accounts/martinus33/projects/react-route-profile-example/builds/06ff1a51-2cb1-4dca-af54-b10913c74b42"><img src="https://raw.githubusercontent.com/wimenxior371/react-route-profile/main/example/src/assets/ios-simulator-dev-client-qr.png" width="160" alt="QR code for the iOS Simulator development client"></a> |
+
+To build your own client, set the corresponding Maps SDK key in your EAS development environment. Authenticate with EAS and run the scripts from the repository root.
 
     bun run --cwd example-native eas-build-android-devclient
     bun run --cwd example-native eas-build-ios-devclient
 
 The iOS development client targets the Simulator and does not require device registration. The Android development client produces an APK.
+
+After each successful development-client build, replace that platform’s QR image in `example/src/assets/`, update its build ID in `example/src/Usage.tsx`, and update the clickable QR link in this README.
 
 ### Dependencies and packaging
 
