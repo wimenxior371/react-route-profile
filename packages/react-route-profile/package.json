@@ -1,6 +1,6 @@
 {
   "name": "react-route-profile",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": false,
   "type": "module",
   "packageManager": "bun@1.4.5",
@@ -32,6 +32,17 @@
       "import": "./dist/native.js",
       "require": "./dist/native.cjs",
       "default": "./dist/native.js"
+    },
+    "./expo-web": {
+      "types": "./dist/expo-web.d.ts",
+      "browser": {
+        "require": "./dist/expo-web.cjs",
+        "default": "./dist/expo-web.js"
+      },
+      "react-native": "./dist/native-import-error.cjs",
+      "import": "./dist/expo-web.js",
+      "require": "./dist/expo-web.cjs",
+      "default": "./dist/expo-web.js"
     }
   },
   "main": "./dist/index.cjs",

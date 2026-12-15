@@ -21,7 +21,7 @@ import { ThemeProvider, useTheme } from "../theme-provider";
 import type { RouteConfig } from "../types";
 import { ElevationChart } from "./ElevationChart";
 import { ProfileDetails } from "./ProfileDetails";
-import { createProfilePath, distanceBetweenCoordinates } from "./profilePath";
+import { createProfilePath, distanceBetweenCoordinates } from "../profilePath";
 import { useProfileCamera } from "./useProfileCamera";
 
 const MERGED_LOCATION_DISTANCE_METERS = 10;

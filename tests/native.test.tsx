@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { act, forwardRef, useImperativeHandle, useLayoutEffect, type ReactNode } from "react";
 import { mount } from "./dom";
 import { points, route } from "./fixture";
-import { createProfilePath } from "../packages/react-route-profile/src/native/profilePath";
+import { createProfilePath } from "../packages/react-route-profile/src/profilePath";
 
 let dimensions = { width: 390, height: 820 };
 let chartSize = { width: 360, height: 180 };

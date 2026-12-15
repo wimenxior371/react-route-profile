@@ -14,6 +14,7 @@ export enum HoverStateChangeSource {
 export interface HoverState {
   lat?: number;
   lng?: number;
+  distance?: number;
   source?: HoverStateChangeSource;
 }
 

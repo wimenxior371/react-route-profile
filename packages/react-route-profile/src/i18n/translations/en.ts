@@ -12,6 +12,7 @@ export const en: Translations = {
     exitFullscreen: "Exit route map fullscreen",
     closeMap: "Close route map",
     chooseRoute: "Choose route",
+    closeRoutePicker: "Close route picker",
     userLocation: "Your location",
     centerOnLocation: "Center on my location",
     expandRouteProfile: "Expand route profile",

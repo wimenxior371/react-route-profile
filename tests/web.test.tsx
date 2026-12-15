@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, useEffect, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { document, mount, ResizeObserverStub, window } from "./dom";
@@ -58,6 +58,7 @@ const google = { maps: {
   Size: class {},
 } };
 const { RouteMap, useMapHeader, ThemeProvider, useTheme } = await import("../packages/react-route-profile/src/index");
+const { RouteMap: ExpoWebRouteMap } = await import("../packages/react-route-profile/src/expo-web");
 const { I18nProvider, useI18n } = await import("../packages/react-route-profile/src/i18n");
 const { HoverProvider, useHover, HoverStateChangeSource } = await import("../packages/react-route-profile/src/components/RouteMap/HoverContext");
 const { prepareRoute } = await import("../packages/react-route-profile/src/prepareRoute");
@@ -69,7 +70,10 @@ const { useTriggerByXValue } = await import("../packages/react-route-profile/src
 let view: ReturnType<typeof mount>;
 beforeEach(() => {
   mapState = "success";
-  Object.assign(window, { google, innerWidth: 1024, innerHeight: 768 });
+  Object.assign(window, {
+    google, innerWidth: 1024, innerHeight: 768,
+    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+  });
   Object.assign(document, { fullscreenElement: null });
   for (const fn of [setCamera, setCenter, setZoom, addGeoJson, removeFeature, setMap, setPosition, setIcon, removeListener, resizeMap]) fn.mockClear();
   view = mount();
@@ -160,6 +164,162 @@ test("expands the profile and restores scrolling when Escape is pressed", async 
   await act(async () => { window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" })); });
   expect(toggle.title).toBe("Expand route profile");
   expect(document.body.style.overflow).toBe("");
+});
+
+test("keeps the existing web map controls and tooltip on portrait screens", async () => {
+  Object.assign(window, { innerWidth: 390, innerHeight: 820 });
+  await view.render(<RouteMap route={route} apiKey="test" />);
+  expect(view.container.querySelector('[aria-label="Open route map fullscreen"]')).toBeNull();
+  expect(view.container.querySelector(".recharts-tooltip-wrapper")).toBeTruthy();
+  expect(setCamera).toHaveBeenCalledWith({ center: route.center, zoom: 11 });
+});
+
+function routeWithStops(stopCount: number) {
+  const features = (route.geoJson as { features: object[] }).features;
+  const moreWaypoints = Array.from({ length: stopCount }, (_, index) => ({
+    geometry: { type: "Point", coordinates: [20 + index / stopCount, 48 + index / stopCount] },
+    properties: { name: "Waypoint " + index },
+  }));
+  return {
+    ...route,
+    geoJson: { features: [
+      { ...features[0], properties: { elevationProfile: { points: points.map((point) => ({ ...point, distance: point.distance * 10 })) } } },
+      ...moreWaypoints,
+    ] },
+  };
+}
+
+test("shows portrait profile details and opens the surface tooltip without moving the selected point", async () => {
+  Object.assign(window, { innerWidth: 390, innerHeight: 820 });
+  await view.render(<ExpoWebRouteMap route={route} apiKey="test" />);
+  setCenter.mockClear();
+  await act(async () => mouseMove({ latLng: { lat: () => 50, lng: () => 22 } }));
+  expect(view.container.textContent).toContain("650 m");
+  expect(view.container.querySelector(".recharts-tooltip-wrapper")).toBeNull();
+
+  expect(setCenter).not.toHaveBeenCalled();
+  const positions = setPosition.mock.calls.length;
+  const surface = view.container.querySelector('[data-rrp-surface]')!;
+  await act(async () => surface.dispatchEvent(new window.MouseEvent("click", { bubbles: true })));
+  expect(view.container.querySelector('[role="status"]')?.textContent).toContain("Asphalt");
+  expect(setPosition.mock.calls).toHaveLength(positions);
+  expect(setCenter).not.toHaveBeenCalled();
+  expect(view.container.textContent).toContain("650 m");
+
+  await act(async () => mouseMove({ latLng: { lat: () => 49, lng: () => 21 } }));
+  expect(view.container.querySelector('[role="status"]')).toBeNull();
+  await act(async () => surface.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  expect(view.container.querySelector('[role="status"]')?.textContent).toContain("Asphalt");
+});
+
+test("follows the portrait pivot on the map when dragging a short route", async () => {
+  Object.assign(window, { innerWidth: 390, innerHeight: 820 });
+  await view.render(<ExpoWebRouteMap route={routeWithStops(9)} apiKey="test" />);
+  const plot = view.container.querySelector(".recharts-wrapper")!;
+  expect(view.container.querySelector('[role="region"]')).toBeNull();
+
+  async function dragTo(clientX: number) {
+    await act(async () => plot.dispatchEvent(new window.TouchEvent("touchmove", {
+      bubbles: true,
+      touches: [new window.Touch({ identifier: 1, target: plot, clientX, clientY: 90 })],
+    })));
+  }
+
+  await dragTo(90);
+  expect(setPosition).toHaveBeenLastCalledWith({ lat: 48, lng: 20 });
+  expect(setCenter).toHaveBeenLastCalledWith({ lat: 48, lng: 20 });
+  await dragTo(550);
+  expect(setPosition).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
+  expect(setCenter).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
+  expect(view.container.textContent).toContain("40 km");
+});
+
+test("scrolls portrait profiles from ten stops and keeps the elevation axis outside the scroll viewport", async () => {
+  Object.assign(window, { innerWidth: 390, innerHeight: 820 });
+  await view.render(<ExpoWebRouteMap route={routeWithStops(9)} apiKey="test" />);
+  expect(view.container.querySelector('[role="region"]')).toBeNull();
+  await view.render(<ExpoWebRouteMap route={routeWithStops(10)} apiKey="test" />);
+  const viewport = view.container.querySelector<HTMLElement>('[aria-label="Scrollable route profile"]')!;
+  expect(viewport).toBeTruthy();
+  expect(viewport.previousElementSibling?.querySelector("svg line")).toBeTruthy();
+
+  Object.defineProperty(viewport, "scrollWidth", { value: 800 });
+  await act(async () => {
+    viewport.scrollLeft = 160;
+    viewport.dispatchEvent(new window.Event("scroll"));
+  });
+  expect(setPosition).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
+  expect(setCenter).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
+  expect(view.container.textContent).toContain("40 km");
+});
+
+test("resumes the Expo web profile after a zero-size layout without a Recharts warning", async () => {
+  const warn = spyOn(console, "warn");
+  try {
+    await view.render(<ExpoWebRouteMap route={route} apiKey="test" />);
+    const curve = () => view.container.querySelector(".recharts-line-curve");
+    expect(curve()).toBeTruthy();
+
+    const container = view.container.querySelector(".recharts-responsive-container, .recharts-wrapper")!;
+    let size = { width: 0, height: 0 };
+    Object.defineProperties(container, {
+      clientWidth: { get: () => size.width },
+      clientHeight: { get: () => size.height },
+    });
+    await act(async () => {
+      for (const observer of ResizeObserverStub.active) observer.notify();
+    });
+    size = { width: 520, height: 220 };
+    await act(async () => {
+      for (const observer of ResizeObserverStub.active) observer.notify();
+    });
+    expect(curve()?.closest("svg")?.getAttribute("width")).toBe("520");
+    expect(warn.mock.calls.some(([message]) => String(message).includes("of chart should be greater than 0"))).toBe(false);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("reports Expo web profile fullscreen and resets it when closed or unmounted", async () => {
+  const onProfileFullscreenChange = mock();
+  await view.render(<ExpoWebRouteMap route={route} apiKey="test" onProfileFullscreenChange={onProfileFullscreenChange} />);
+  const expand = () => view.container.querySelector<HTMLButtonElement>('[title="Expand route profile"]')!;
+  await act(async () => expand().click());
+  const close = view.container.querySelector<HTMLButtonElement>('[aria-label="Minimize route profile"]')!;
+  expect(close.querySelector("path")?.getAttribute("d")).toBe("M6 6l12 12M18 6L6 18");
+  expect(onProfileFullscreenChange.mock.calls).toEqual([[true]]);
+
+  await act(async () => close.click());
+  expect(onProfileFullscreenChange.mock.calls).toEqual([[true], [false]]);
+  await act(async () => expand().click());
+  await view.render(null);
+  expect(onProfileFullscreenChange.mock.calls).toEqual([[true], [false], [true], [false]]);
+});
+
+test("uses portrait controls to center, select a route, and toggle fullscreen", async () => {
+  Object.assign(window, { innerWidth: 390, innerHeight: 820 });
+  const otherRoute = { ...route, id: "valley", name: "Valley" };
+  await view.render(<ExpoWebRouteMap routes={[route, otherRoute]} apiKey="test" userLocation={{ latitude: 48, longitude: 20 }} />);
+  const button = (name: string) => view.container.querySelector<HTMLButtonElement>('button[aria-label="' + name + '"]')!;
+  await act(async () => button("Center on my location").click());
+  expect(setCenter).toHaveBeenLastCalledWith({ lat: 48, lng: 20 });
+  expect(setPosition).toHaveBeenLastCalledWith({ lat: 48, lng: 20 });
+
+  await act(async () => button("Choose route").click());
+  expect(view.container.querySelector("dialog")?.open).toBe(true);
+  expect(view.container.querySelector('[aria-checked="true"]')?.textContent).toBe("Ridge");
+  const options = view.container.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+  await act(async () => options[1].click());
+  expect(view.container.querySelector("dialog")).toBeNull();
+  expect(button("Choose route").textContent).toBe("Valley");
+  await act(async () => button("Choose route").click());
+  await act(async () => button("Close route picker").click());
+  expect(view.container.querySelector("dialog")).toBeNull();
+
+  await act(async () => button("Open route map fullscreen").click());
+  expect(button("Exit route map fullscreen")).toBeTruthy();
+  await act(async () => button("Exit route map fullscreen").click());
+  expect(button("Open route map fullscreen")).toBeTruthy();
 });
 
 test("supports header sizing and scoped theme and language overrides", async () => {

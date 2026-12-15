@@ -13,6 +13,7 @@ export type Translations = {
     exitFullscreen: string;
     closeMap: string;
     chooseRoute: string;
+    closeRoutePicker: string;
     userLocation: string;
     centerOnLocation: string;
     expandRouteProfile: string;

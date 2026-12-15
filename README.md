@@ -17,6 +17,8 @@ Coverage includes every executable library and CLI source file. The combined lin
 
 ### Web example
 
+Add `?platform=expo-web` to the example URL to preview the Expo web entry.
+
 Put the Maps JavaScript API key in example/.env.local as VITE_GOOGLE_MAPS_API_KEY, then run from the repository root.
 
     bun run example:web

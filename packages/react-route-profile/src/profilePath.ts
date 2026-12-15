@@ -1,8 +1,11 @@
-import type { LatLng } from "react-native-maps";
+export type RouteCoordinate = {
+  latitude: number;
+  longitude: number;
+};
 
 export type RoutePosition = {
   distance: number;
-  coordinate: LatLng;
+  coordinate: RouteCoordinate;
 };
 
 const toRadians = Math.PI / 180;
@@ -20,7 +23,7 @@ const deltaLongitude = (from: number, to: number) => {
 };
 const clampFraction = (value: number) => Math.max(0, Math.min(1, value));
 
-export function distanceBetweenCoordinates(first: LatLng, second: LatLng): number {
+export function distanceBetweenCoordinates(first: RouteCoordinate, second: RouteCoordinate): number {
   const latitude = (first.latitude + second.latitude) / 2 * toRadians;
   return METERS_PER_DEGREE * Math.hypot(
     second.latitude - first.latitude,
@@ -28,7 +31,7 @@ export function distanceBetweenCoordinates(first: LatLng, second: LatLng): numbe
   );
 }
 
-export function createProfilePath(lines: readonly (readonly LatLng[])[]) {
+export function createProfilePath(lines: readonly (readonly RouteCoordinate[])[]) {
   let total = 0;
   const segments = lines.flatMap((line) => line.slice(1).flatMap((end, index) => {
     const start = line[index];
@@ -45,7 +48,7 @@ export function createProfilePath(lines: readonly (readonly LatLng[])[]) {
 
   if (!segments.length) return undefined;
 
-  function interpolate(segment: typeof segments[number], fraction: number): LatLng {
+  function interpolate(segment: typeof segments[number], fraction: number): RouteCoordinate {
     if (fraction === 0) return segment.start;
     if (fraction === 1) return segment.end;
     const longitude = segment.start.longitude + segment.dx * fraction;
@@ -93,7 +96,7 @@ export function createProfilePath(lines: readonly (readonly LatLng[])[]) {
   }
 
   return {
-    nearest(coordinate: LatLng, routeFraction: number): RoutePosition {
+    nearest(coordinate: RouteCoordinate, routeFraction: number): RoutePosition {
       const y = mercatorY(coordinate.latitude);
       const preferredDistance = clampFraction(routeFraction) * total;
       let nearest = segments[0];
@@ -124,7 +127,7 @@ export function createProfilePath(lines: readonly (readonly LatLng[])[]) {
 
     at,
 
-    cameraCenter(position: RoutePosition, previousCenter: LatLng, toleranceMeters: number): LatLng {
+    cameraCenter(position: RoutePosition, previousCenter: RouteCoordinate, toleranceMeters: number): RouteCoordinate {
       const { coordinate, distance } = position;
       const metersPerProjectedDegree = METERS_PER_DEGREE * Math.cos(coordinate.latitude * toRadians);
       const window = toleranceMeters / metersPerProjectedDegree;

@@ -1,0 +1,358 @@
+.rrpRoot,
+.rrpRouteDialog[data-color-scheme] {
+  --rrp-control-background: rgba(15, 23, 42, 0.88);
+  --rrp-control-foreground: #e2e8f0;
+  --rrp-control-hover: #fff;
+  --rrp-control-shadow: none;
+  --rrp-profile-background: rgba(15, 23, 42, 0.85);
+  --rrp-profile-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --rrp-fullscreen-background: #020617;
+  --rrp-close-background: #1e293b;
+  --rrp-picker-option: #0f172a;
+  --rrp-picker-border: #334155;
+  --rrp-profile-hint: #cbd5e1;
+  --rrp-scroll-thumb: rgba(148, 163, 184, 0.45);
+  position: relative;
+  overflow: hidden;
+  font-family: inherit;
+}
+
+.rrpRoot[data-color-scheme="light"],
+.rrpRouteDialog[data-color-scheme="light"] {
+  --rrp-control-background: rgba(245, 245, 245, 0.95);
+  --rrp-control-foreground: #171717;
+  --rrp-control-hover: #000;
+  --rrp-control-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  --rrp-profile-background: rgba(245, 245, 245, 0.95);
+  --rrp-profile-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
+  --rrp-fullscreen-background: #fff;
+  --rrp-close-background: #e8e8e8;
+  --rrp-picker-option: #f5f5f5;
+  --rrp-picker-border: #d4d4d4;
+  --rrp-profile-hint: #525252;
+  --rrp-profile-accent: #3f6212;
+  --rrp-profile-distance: #075985;
+  --rrp-scroll-thumb: rgba(82, 82, 82, 0.45);
+  color-scheme: light;
+}
+
+.rrpRootFullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  width: 100vw !important;
+  height: 100dvh !important;
+  background: var(--rrp-fullscreen-background);
+}
+
+.rrpMapControls {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.rrpRoot:fullscreen .rrpMapControls,
+.rrpRootFullscreen .rrpMapControls {
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  right: calc(10px + env(safe-area-inset-right, 0px));
+}
+
+.rrpMapControls > button:not(:where(.rrpCloseButton)) {
+  pointer-events: auto;
+  color: var(--rrp-control-foreground);
+  background: var(--rrp-control-background);
+  box-shadow: var(--rrp-control-shadow);
+  border: 0;
+  border-radius: 10px;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rrpMapControls svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+
+.rrpMapControls > .rrpRouteSelect {
+  flex: 1;
+  min-width: 0;
+  padding: 0 12px;
+  gap: 8px;
+  font-size: 0.9375em;
+  font-weight: 600;
+  text-align: left;
+}
+
+.rrpRouteSelect span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rrpRouteDialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  background: var(--rrp-fullscreen-background);
+  color: var(--rrp-control-foreground);
+  font: inherit;
+  pointer-events: auto;
+}
+
+.rrpRouteDialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.rrpDefaultRoutePicker {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  gap: 12px;
+}
+
+.rrpRouteDialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rrpRouteOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.rrpCloseButton {
+  appearance: none;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--rrp-close-background);
+  color: var(--rrp-control-foreground);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.rrpRouteOptions button {
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--rrp-picker-border);
+  border-radius: 10px;
+  color: inherit;
+  background: var(--rrp-picker-option);
+  min-height: 44px;
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.rrpRouteOptions button[aria-checked="true"] {
+  background: #84cc16;
+  color: #020617;
+}
+
+.rrpChartLayer {
+  position: absolute;
+  left: 25px;
+  --rrp-profile-bottom-gap: 25px;
+  bottom: calc(var(--rrp-profile-bottom-gap) + var(--rrp-profile-bottom-inset, 0px));
+  width: 50%;
+  height: 250px;
+  background: var(--rrp-profile-background);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: var(--rrp-profile-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+  z-index: 2;
+  backdrop-filter: blur(10px);
+  font-family: inherit;
+}
+
+.rrpChartLayer text,
+.rrpChartLayer button {
+  font-family: inherit;
+}
+
+.rrpChartLayerExpanded {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  box-sizing: border-box;
+  border-radius: 0;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px))
+    calc(10px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
+  z-index: 9999;
+  background: var(--rrp-fullscreen-background);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.rrpToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  gap: 8px;
+  padding-left: 6px;
+}
+
+.rrpProfileDetails {
+  flex: 1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125em;
+}
+
+.rrpProfileMeasurements {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rrpProfileSegments {
+  font-size: 0.875em;
+  line-height: 1.15;
+}
+
+.rrpIconButton {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  color: var(--rrp-control-foreground);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  background: transparent;
+  transition: color 140ms ease, transform 140ms ease;
+}
+
+.rrpIconButton:active {
+  transform: translateY(1px);
+}
+
+.rrpIconButton:hover {
+  color: var(--rrp-control-hover);
+}
+
+.rrpIcon {
+  width: 28px;
+  height: 28px;
+}
+
+.rrpChartBody {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.rrpChartLayer :focus:not(:focus-visible) {
+  outline: none;
+}
+
+.rrpFixedAxis {
+  flex: none;
+}
+
+.rrpFixedAxis svg {
+  display: block;
+}
+
+.rrpChartScrollViewport {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rrp-scroll-thumb) transparent;
+}
+
+.rrpChartScrollContent,
+.rrpChartCanvas {
+  height: 100%;
+}
+
+.rrpChartCanvas {
+  width: 100%;
+  min-width: 0;
+}
+
+.rrpSurfaceTooltip {
+  position: absolute;
+  bottom: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 20px);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.8125em;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.rrpScrollHint {
+  color: var(--rrp-profile-hint);
+  font-size: 0.75em;
+  text-align: center;
+}
+
+@media (orientation: portrait) {
+  .rrpChartLayer:not(.rrpChartLayerExpanded) {
+    width: auto;
+    left: 10px;
+    right: 10px;
+    --rrp-profile-bottom-gap: 10px;
+    height: 220px;
+  }
+}
+
+@media (max-width: 767px) {
+  .rrpChartLayer:not(.rrpChartLayerExpanded) {
+    left: 10px;
+    right: 10px;
+    --rrp-profile-bottom-gap: 10px;
+    width: auto;
+    height: 220px;
+  }
+}

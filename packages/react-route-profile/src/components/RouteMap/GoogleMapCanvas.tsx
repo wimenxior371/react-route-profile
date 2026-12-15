@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM_HORIZONTAL,
@@ -10,7 +10,7 @@ import type { RouteConfig } from "../../types";
 import { buildMarkerIcon } from "../icons/buildMarkerIcon";
 import { findNearestPointByCoordinates } from "./ElevationChart/utils";
 import styles from "./GoogleMapCanvas.module.css";
-import { HoverStateChangeSource, useHover } from "./HoverContext";
+import { HoverStateChangeSource, useHover, type HoverState } from "./HoverContext";
 import "./index.css";
 
 interface GoogleMapCanvasProps {
@@ -18,6 +18,11 @@ interface GoogleMapCanvasProps {
   lines: PreparedRoute["lines"];
   height: number | string;
   isHorizontal: boolean;
+  builtInControls?: boolean;
+  fullscreenControl?: boolean;
+  mapRef?: RefObject<google.maps.Map | null>;
+  onHighlightPosition?: (marker: google.maps.Marker | null, selection?: HoverState & google.maps.LatLngLiteral) => void;
+  onMapPointerDown?: () => void;
 }
 
 export const GoogleMapCanvas = ({
@@ -25,12 +30,18 @@ export const GoogleMapCanvas = ({
   lines,
   height,
   isHorizontal,
+  builtInControls,
+  fullscreenControl,
+  mapRef: hostMapRef,
+  onHighlightPosition,
+  onMapPointerDown,
 }: GoogleMapCanvasProps) => {
   const theme = useTheme();
   const { hover, setHover } = useHover();
   const ref = useRef<HTMLDivElement | null>(null);
   const highlightMarkerRef = useRef<google.maps.Marker | null>(null);
-  const mapRef = useRef<google.maps.Map | null>(null);
+  const localMapRef = useRef<google.maps.Map | null>(null);
+  const mapRef = hostMapRef ?? localMapRef;
   const moveListenerRef = useRef<google.maps.MapsEventListener | null>(null);
   const [points] = lines;
   const markerIcons = useMemo(
@@ -57,12 +68,12 @@ export const GoogleMapCanvas = ({
       center,
       zoom,
       mapTypeId: window.google.maps.MapTypeId.SATELLITE,
-      mapTypeControl: true,
+      mapTypeControl: builtInControls ?? true,
       mapTypeControlOptions: {
         style: window.google.maps.MapTypeControlStyle.HORIZONTAL_BAR,
         position: window.google.maps.ControlPosition.TOP_LEFT,
       },
-      fullscreenControl: true,
+      fullscreenControl: fullscreenControl ?? builtInControls ?? true,
       streetViewControl: false,
     });
   }, []);
@@ -88,6 +99,11 @@ export const GoogleMapCanvas = ({
       zoom,
     });
   }, [center, zoom]);
+
+  useEffect(() => {
+    if (builtInControls === undefined && fullscreenControl === undefined) return;
+    mapRef.current?.setOptions({ mapTypeControl: builtInControls, fullscreenControl: fullscreenControl ?? builtInControls });
+  }, [builtInControls, fullscreenControl, mapRef]);
 
   useEffect(() => {
     if (!ref.current || !window.google?.maps) {
@@ -205,11 +221,12 @@ export const GoogleMapCanvas = ({
     if (!ref.current || !window.google?.maps) return;
     const mapInstance = mapRef.current;
     if (!mapInstance) return;
-    if (!hover.lat || !hover.lng) {
+    if (hover.lat == null || hover.lng == null) {
       if (highlightMarkerRef.current) {
         highlightMarkerRef.current.setMap(null);
         highlightMarkerRef.current = null;
       }
+      onHighlightPosition?.(null);
       return;
     }
     const icon = {
@@ -227,14 +244,19 @@ export const GoogleMapCanvas = ({
     } else {
       highlightMarkerRef.current.setIcon(icon);
     }
-    highlightMarkerRef.current.setPosition({ lat: hover.lat, lng: hover.lng });
+    if (onHighlightPosition) {
+      onHighlightPosition(highlightMarkerRef.current, { ...hover, lat: hover.lat, lng: hover.lng });
+    } else {
+      highlightMarkerRef.current.setPosition({ lat: hover.lat, lng: hover.lng });
+    }
     highlightMarkerRef.current.setMap(mapInstance);
-  }, [hover, theme]);
+  }, [hover, theme, onHighlightPosition]);
 
   return (
     <div
       ref={ref}
       className={styles.rrpMapCanvas}
+      onPointerDownCapture={onMapPointerDown}
       style={{
         height,
       }}

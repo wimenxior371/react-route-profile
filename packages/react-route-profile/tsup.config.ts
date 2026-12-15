@@ -4,6 +4,7 @@ import { defineConfig } from "tsup";
 export default defineConfig({
   entry: {
     index: "src/index.ts",
+    "expo-web": "src/expo-web/index.ts",
     native: "src/native/index.tsx",
     "native-import-error": "src/native-import-error.ts",
   },

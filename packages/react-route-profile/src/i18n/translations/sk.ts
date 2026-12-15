@@ -12,6 +12,7 @@ export const sk: Translations = {
     exitFullscreen: "Zavrieť zobrazenie mapy na celej obrazovke",
     closeMap: "Zavrieť mapu trasy",
     chooseRoute: "Vybrať trasu",
+    closeRoutePicker: "Zavrieť výber trasy",
     userLocation: "Vaša poloha",
     centerOnLocation: "Vycentrovať na moju polohu",
     expandRouteProfile: "Rozbaliť profil trasy",

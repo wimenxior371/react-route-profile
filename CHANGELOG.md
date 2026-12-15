@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4
+
+- Added the `react-route-profile/expo-web` entry point with responsive map controls, route selection, fullscreen views, and light and dark themes.
+- Added inline elevation details and horizontal scrolling for long profiles in portrait. Surface tooltips preserve the selected elevation point.
+- Synchronized the Expo web map camera with the profile cursor and shared camera and profile geometry with native.
+- Added an Expo web example and regression coverage for profile sizing, controls, and interactions.
+
 ## 1.0.3
 
 - Added native map insets and appearance options for controls, the elevation profile, and fullscreen overlays.

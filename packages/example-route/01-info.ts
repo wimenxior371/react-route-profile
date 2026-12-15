@@ -40,3 +40,5 @@ export const route01: RouteConfig = {
 };
 export { route03, route20 };
 export const exampleRoutes = [route01, route03, route20] as const;
+
+export const sampleLocation = { latitude: 48.93426, longitude: 20.520014 };

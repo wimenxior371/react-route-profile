@@ -13,6 +13,7 @@ export const de: Translations = {
     exitFullscreen: "Vollbild der Streckenkarte schließen",
     closeMap: "Streckenkarte schließen",
     chooseRoute: "Route auswählen",
+    closeRoutePicker: "Routenauswahl schließen",
     userLocation: "Dein Standort",
     centerOnLocation: "Auf meinen Standort zentrieren",
     expandRouteProfile: "Routenprofil erweitern",

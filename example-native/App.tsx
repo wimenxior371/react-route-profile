@@ -1,4 +1,4 @@
-import { exampleRoutes, nativeTutorial, tutorial } from "@rrp/example-route";
+import { exampleRoutes, nativeTutorial, sampleLocation, tutorial } from "@rrp/example-route";
 import { useState } from "react";
 import { Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,7 +9,6 @@ import { RoutePicker } from "./RoutePicker";
 const INTRO_PADDING = 24;
 const routePreview = require("./assets/route-preview.jpg");
 const landscapeRoutePreview = require("./assets/route-preview-landscape.jpg");
-const sampleLocation = { latitude: 48.93426, longitude: 20.520014 };
 
 export default function App() {
   const [mapOpen, setMapOpen] = useState(false);
