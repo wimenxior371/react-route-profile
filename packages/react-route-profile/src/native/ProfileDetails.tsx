@@ -5,11 +5,13 @@ import { getProfileDetails } from "../profileDetails";
 import { useTheme } from "../theme-provider";
 import type { RouteConfig } from "../types";
 
-export function ProfileDetails({ route, selected, markers, compact }: {
+export function ProfileDetails({ route, selected, markers, compact, profileAccentColor, profileHeaderAccentColor }: {
   route: RouteConfig;
   selected: ElevationPoint;
   markers: readonly Marker[];
   compact?: boolean;
+  profileAccentColor?: string;
+  profileHeaderAccentColor?: string;
 }) {
   const { colors, tooltip } = useTheme();
   const messages = useI18n();
@@ -20,7 +22,7 @@ export function ProfileDetails({ route, selected, markers, compact }: {
   const routeLabel = segment && segment.id + " " + segment.range;
   const textColor = { color: tooltip.textColor };
   const distanceColor = { color: colors.primary, fontWeight: "600" as const };
-  const waypointColor = { color: colors.accent };
+  const waypointColor = { color: (compact ? profileHeaderAccentColor : undefined) ?? profileAccentColor ?? colors.accent };
   const background = { backgroundColor: tooltip.background, borderRadius: tooltip.borderRadius };
 
   if (compact) {

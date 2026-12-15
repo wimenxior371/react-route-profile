@@ -61,7 +61,7 @@
     },
     "packages/react-route-profile": {
       "name": "react-route-profile",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "bin": {
         "fetch-elevation": "./bin/fetch-elevation.js",
       },

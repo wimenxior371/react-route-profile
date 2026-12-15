@@ -57,7 +57,7 @@ If your app already wraps its root in `SafeAreaProvider`, use that provider for 
 
 - The satellite map opens fullscreen by default and extends behind the status bar and bottom system navigation. Controls and the profile stay inside the safe area in portrait and landscape. Pass `defaultFullscreen={false}` to start embedded, or `allowFullscreen={false}` to disable map fullscreen.
 - Tap the map or a waypoint, drag the profile, or use the chart's accessibility actions to select an elevation sample. The compact profile header shows distance, elevation, waypoint, surface, and route details where available. The expanded profile uses the same close control and top-right position as the map.
-- Profiles with more than ten waypoints scroll horizontally in compact and expanded views. The left elevation axis stays fixed while the cursor moves from the start to the end. The surface and route strips have their own space below the elevation line.
+- Profiles with more than ten waypoints scroll horizontally in compact and expanded views. The left elevation axis stays fixed while the cursor moves from the start to the end. The surface and route strips have their own space below the elevation line. Tap a surface strip to read its name and distance range while keeping the current elevation selection.
 - During chart selection, the moving marker stays on the route geometry, including around bends. The camera keeps the current zoom and allows up to 50 meters of lateral offset on short deviations. It recenters on sustained turns and respects the system's Reduce Motion setting.
 - With an `onClose` handler, closing the fullscreen map returns to the host screen. Android Back dismisses the route picker first, then collapses the expanded profile, then closes the map.
 
@@ -67,7 +67,7 @@ Pass `userLocation={{ latitude, longitude }}` to show the user marker and **Cent
 
 ### Multiple routes
 
-Pass `routes` with `renderRoutePicker` to let users switch routes from the fullscreen map or expanded profile. The first route is selected initially. The selector truncates long route names. The library supplies the modal, and the host renders its contents using `routes`, `selectedRouteId`, `onSelectRoute(routeId)`, and `onDismiss()`. The example aligns the picker with the map controls.
+Pass `routes` with `renderRoutePicker` to let users switch routes from the embedded or fullscreen map and the expanded profile. The first route is selected initially. The selector truncates long route names. The library supplies the modal, and the host renders its contents using `routes`, `selectedRouteId`, `onSelectRoute(routeId)`, and `onDismiss()`. The example aligns the picker with the map controls. Use the optional `onRoutePickerDismiss` callback to cancel pending work when the picker closes via `onDismiss()` or Android Back.
 
 ```tsx
 <RouteMap
@@ -86,10 +86,17 @@ Pass `routes` with `renderRoutePicker` to let users switch routes from the fulls
 | `routes`, `renderRoutePicker` | Alternative for multiple routes with a host-rendered picker. |
 | `height`, `style` | Set the embedded height in React Native layout units or style the map container. |
 | `theme`, `lang` | Override shared theme values or choose `en`, `sk`, or `de`. |
+| `mapInsets` | Adds insets to the embedded map camera and controls, for example above a bottom navigation bar. |
+| `supportedOrientations` | Sets the orientations supported by the native fullscreen modal. |
+| `routePickerBackgroundColor` | Overrides the backdrop behind the host's route picker. |
+| `onRoutePickerDismiss` | Runs when the picker is dismissed without selecting a route. |
+| `appearance` | Overrides native control, profile, and modal colors. |
 | `mapType` | Select a layer supported by `react-native-maps`. Defaults to `satellite`. |
 | `userLocation` | Supplies the host app's latest latitude and longitude. |
 | `defaultFullscreen`, `allowFullscreen` | Control the initial fullscreen state and whether fullscreen is available. |
 | `onClose`, `onMapReady` | Handle fullscreen dismissal and map readiness. |
+
+Use `appearance.controlBackgroundColor` and `appearance.controlTextColor` for the controls. The compact profile uses `profileBackgroundColor`, and the expanded profile uses `profileFullscreenBackgroundColor`. Set `profileAccentColor` for waypoint text and `profileHeaderAccentColor` for the compact header. `modalStatusBarStyle` sets the status bar text style in the picker and expanded profile.
 
 ## Run the Expo example
 

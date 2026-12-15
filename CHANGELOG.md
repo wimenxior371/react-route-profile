@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3
+
+- Added native map insets and appearance options for controls, the elevation profile, and fullscreen overlays.
+- Made the route picker available on embedded maps and added a dismissal callback for host apps.
+- Made the expanded elevation profile and route picker fullscreen.
+- Added surface tooltips that preserve the selected elevation point and removed native waypoint callouts.
+
 ## 1.0.2
 
 - Replaced the Expo intro image with a preview of the example route and elevation profile, with a centered map button and a landscape layout.

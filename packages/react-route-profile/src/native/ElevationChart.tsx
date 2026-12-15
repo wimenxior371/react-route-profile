@@ -1,8 +1,9 @@
-import { useEffect, useRef, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Text,
   View,
   type AccessibilityActionEvent,
   type GestureResponderEvent,
@@ -22,7 +23,7 @@ import {
   getNearestSampleIndex, getTicksForDistance, isCloseCheck,
 } from "../components/RouteMap/ElevationChart/utils";
 import type { PreparedRoute } from "../prepareRoute";
-import { clampSegment } from "../profileSegments";
+import { clampSegment, formatSegmentLabel, getSegmentAtDistance } from "../profileSegments";
 import { ROUTE_STRIP_HEIGHT, SURFACE_STRIP_HEIGHT, SURFACE_TEXTURES } from "../surfaceTextures";
 
 const SCROLL_STOP_THRESHOLD = 10;
@@ -37,14 +38,18 @@ type Props = {
   width: number;
   height: number;
   bottomInset: number;
+  profileAccentColor?: string;
 };
 
-export function ElevationChart({ route, prepared, selected, onSelect, width, height, bottomInset }: Props) {
+export function ElevationChart({
+  route, prepared, selected, onSelect, width, height, bottomInset, profileAccentColor,
+}: Props) {
+  const [surfaceTip, setSurfaceTip] = useState<string>();
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrollOffset = useRef(0);
   const userScrolling = useRef(false);
-  const pressOrigin = useRef<{ x: number; y: number; moved: boolean }>(null);
-  const { chart, colors, dots, marker, markerShape } = useTheme();
+  const pressOrigin = useRef<{ x: number; y: number; moved: boolean; surface: boolean }>(null);
+  const { chart, colors, dots, marker, markerShape, tooltip } = useTheme();
   const messages = useI18n();
   const { points, markers, maxDistance: distance, elevationRange, waypoints } = prepared;
   const stopCount = waypoints.length;
@@ -103,8 +108,26 @@ export function ElevationChart({ route, prepared, selected, onSelect, width, hei
     selectAtFraction((event.nativeEvent.locationX - left) / plotWidth);
   }
 
-  function beginPress({ nativeEvent }: GestureResponderEvent) {
-    pressOrigin.current = { x: nativeEvent.pageX, y: nativeEvent.pageY, moved: false };
+  function isSurfacePress({ nativeEvent: { locationX, locationY } }: GestureResponderEvent) {
+    return Boolean(route.surface?.length)
+      && locationY >= surfaceStripY && locationY <= axisY
+      && locationX >= left && locationX <= right;
+  }
+
+  function beginPress(event: GestureResponderEvent) {
+    const { pageX, pageY } = event.nativeEvent;
+    setSurfaceTip(undefined);
+    pressOrigin.current = { x: pageX, y: pageY, moved: false, surface: isSurfacePress(event) };
+  }
+
+  function beginSelection(event: GestureResponderEvent) {
+    beginPress(event);
+    if (!pressOrigin.current?.surface) selectAt(event);
+  }
+
+  function moveSelection(event: GestureResponderEvent) {
+    trackPress(event);
+    if (!pressOrigin.current?.surface || pressOrigin.current.moved) selectAt(event);
   }
 
   function trackPress({ nativeEvent }: GestureResponderEvent) {
@@ -117,7 +140,15 @@ export function ElevationChart({ route, prepared, selected, onSelect, width, hei
   function selectOnPress(event: GestureResponderEvent) {
     // At a scroll boundary the scroll view can leave the press responder active.
     trackPress(event);
-    if (!pressOrigin.current?.moved) selectAt(event);
+    if (pressOrigin.current && !pressOrigin.current.moved) {
+      if (pressOrigin.current.surface) {
+        const pressedDistance = (event.nativeEvent.locationX - left) * distance / plotWidth;
+        const surface = isSurfacePress(event) ? getSegmentAtDistance(route.surface, pressedDistance) : undefined;
+        setSurfaceTip(surface ? messages.surface[surface.type] + " " + formatSegmentLabel(surface.segment) : undefined);
+      } else {
+        selectAt(event);
+      }
+    }
     pressOrigin.current = null;
   }
 
@@ -130,6 +161,7 @@ export function ElevationChart({ route, prepared, selected, onSelect, width, hei
   }
 
   function beginScrolling() {
+    setSurfaceTip(undefined);
     userScrolling.current = true;
   }
 
@@ -223,7 +255,7 @@ export function ElevationChart({ route, prepared, selected, onSelect, width, hei
               {waypoint.name && !isCloseCheck(waypoint, markers[index + 1], labelSpacing) && (
                 <SvgText x={Math.min(right, x + 6)} y={Math.max(top, y - pinSize)}
                   textAnchor={x > right - 90 ? "end" : "start"}
-                  fill={colors.accent} fontSize={markerShape.text.fontSize}>{waypoint.name}</SvgText>
+                  fill={profileAccentColor ?? colors.accent} fontSize={markerShape.text.fontSize}>{waypoint.name}</SvgText>
               )}
             </G>
           );
@@ -241,12 +273,13 @@ export function ElevationChart({ route, prepared, selected, onSelect, width, hei
         <Pressable {...selectionProps} onPressIn={beginPress} onPressMove={trackPress} onPress={selectOnPress} />
       ) : (
         <View {...selectionProps} onStartShouldSetResponder={() => true}
-          onResponderGrant={selectAt} onResponderMove={selectAt} />
+          onResponderGrant={beginSelection} onResponderMove={moveSelection}
+          onResponderRelease={selectOnPress} onResponderTerminate={() => { pressOrigin.current = null; }} />
       )}
     </View>
   );
 
-  return scrollable ? (
+  const chartContent = scrollable ? (
     <View style={[styles.chartRow, { height }]}>
       <Svg width={axisWidth} height={height} pointerEvents="none">
         {elevationAxis}
@@ -260,8 +293,27 @@ export function ElevationChart({ route, prepared, selected, onSelect, width, hei
       </ScrollView>
     </View>
   ) : content;
+
+  return (
+    <View style={{ height }}>
+      {chartContent}
+      {surfaceTip && (
+        <View pointerEvents="none" style={[styles.surfaceTip, { bottom: height - surfaceStripY + 6 }]}>
+          <Text accessibilityLiveRegion="polite" style={[
+            styles.surfaceTipText,
+            profileAccentColor && { backgroundColor: tooltip.background, color: tooltip.textColor },
+          ]}>{surfaceTip}</Text>
+        </View>
+      )}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   chartRow: { flexDirection: "row" },
+  surfaceTip: { position: "absolute", left: 8, right: 8, alignItems: "center" },
+  surfaceTipText: {
+    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, overflow: "hidden",
+    backgroundColor: "#020617", color: "#e2e8f0", fontWeight: "600", fontSize: 13, textAlign: "center",
+  },
 });

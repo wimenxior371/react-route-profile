@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import {
   Modal, Platform, Pressable, StatusBar, StyleSheet, Text, useWindowDimensions, View,
-  type TextStyle,
+  type ModalProps, type StatusBarStyle, type TextStyle,
   type LayoutChangeEvent, type StyleProp, type ViewStyle,
 } from "react-native";
 import MapView, {
@@ -38,7 +38,22 @@ export interface RoutePickerProps {
   onDismiss: () => void;
 }
 
+type NativeAppearance = {
+  controlBackgroundColor?: string;
+  controlTextColor?: string;
+  profileBackgroundColor?: string;
+  profileFullscreenBackgroundColor?: string;
+  profileAccentColor?: string;
+  profileHeaderAccentColor?: string;
+  modalStatusBarStyle?: StatusBarStyle;
+};
+
 interface RouteMapOptions {
+  mapInsets?: MapViewProps["mapPadding"];
+  supportedOrientations?: ModalProps["supportedOrientations"];
+  routePickerBackgroundColor?: ViewStyle["backgroundColor"];
+  onRoutePickerDismiss?: () => void;
+  appearance?: NativeAppearance;
   height?: number;
   style?: StyleProp<ViewStyle>;
   theme?: PartialTheme;
@@ -81,6 +96,7 @@ export function RouteMap({ lang, theme, route, routes, renderRoutePicker, ...opt
 function RouteMapContent({
   route, height, style, isHorizontal, mapType = "satellite",
   allowFullscreen = true, defaultFullscreen = true, userLocation, onClose, onMapReady, picker,
+  mapInsets, supportedOrientations, routePickerBackgroundColor, appearance, onRoutePickerDismiss,
 }: RouteMapOptions & {
   route: RouteConfig;
   isHorizontal: boolean;
@@ -92,6 +108,10 @@ function RouteMapContent({
 }) {
   const theme = useTheme();
   const { routeMap } = useI18n();
+  const controlTextColor = appearance?.controlTextColor ?? styles.routeSelectText.color;
+  const controlBackgroundColor = appearance?.controlBackgroundColor ?? styles.mapControlButton.backgroundColor;
+  const profileFullscreenBackgroundColor = appearance?.profileFullscreenBackgroundColor ?? styles.modal.backgroundColor;
+  const modalStatusBarStyle = appearance?.modalStatusBarStyle;
   const map = useRef<MapView>(null);
   const movingMarker = useRef<ComponentRef<typeof Marker>>(null);
   const geoJson = route.geoJson;
@@ -111,8 +131,8 @@ function RouteMapContent({
   });
   const fullscreenTransition = useRef(false);
   const isFullscreen = allowFullscreen && fullscreen.active;
-  const showPicker = (isFullscreen || expanded) && pickerOpen && picker;
-  const hideMapAccessibility = isFullscreen && (expanded || Boolean(showPicker));
+  const showPicker = pickerOpen && picker;
+  const hideMapAccessibility = (isFullscreen && expanded) || Boolean(showPicker);
   const currentFocus = focus?.routeId === route.id ? focus : undefined;
   const selected = points.find((point) => point.distance === currentFocus?.distance);
   const routeMarker = currentFocus && profileCamera.markerCoordinate;
@@ -189,8 +209,13 @@ function RouteMapContent({
     else void changeFullscreen(false);
   }
 
+  function dismissRoutePicker() {
+    setPickerOpen(false);
+    onRoutePickerDismiss?.();
+  }
+
   function closeModal() {
-    if (showPicker) setPickerOpen(false);
+    if (showPicker) dismissRoutePicker();
     else if (expanded) setExpanded(false);
     else closeFullscreen();
   }
@@ -208,7 +233,7 @@ function RouteMapContent({
 
   function renderTopControls(view: "map" | "profile") {
     const inProfile = view === "profile";
-    if (!inProfile && !allowFullscreen && !userLocation) return null;
+    if (!inProfile && !allowFullscreen && !userLocation && !picker) return null;
 
     const closeButton = inProfile
       ? { close: true, label: routeMap.minimizeRouteProfile, onPress: () => setExpanded(false) }
@@ -221,32 +246,41 @@ function RouteMapContent({
       } : undefined;
 
     return (
-      <View pointerEvents="box-none" style={styles.topControls}>
+      <View pointerEvents="box-none" style={[
+        styles.topControls,
+        !inProfile && !isFullscreen && mapInsets && {
+          top: 10 + mapInsets.top,
+          left: 10 + mapInsets.left,
+          right: 10 + mapInsets.right,
+        },
+      ]}>
         {userLocation && (
           <Pressable accessibilityRole="button" accessibilityLabel={routeMap.centerOnLocation}
             onPress={() => {
               focusOnLocation(userLocation);
               map.current?.setCamera({ center: userLocation });
             }}
-            style={[styles.mapControlButton, styles.locationControl]}>
+            style={[styles.mapControlButton, styles.locationControl, { backgroundColor: controlBackgroundColor }]}>
             <Svg width={24} height={24} viewBox="0 0 24 24">
-              <Circle cx={12} cy={12} r={7} stroke="#e2e8f0" strokeWidth={1.5} fill="none" />
-              <Circle cx={12} cy={12} r={2.5} fill="#e2e8f0" />
-              <Path d="M12 2v3m0 14v3M2 12h3m14 0h3" stroke="#e2e8f0" strokeWidth={1.5} />
+              <Circle cx={12} cy={12} r={7} stroke={controlTextColor} strokeWidth={1.5} fill="none" />
+              <Circle cx={12} cy={12} r={2.5} fill={controlTextColor} />
+              <Path d="M12 2v3m0 14v3M2 12h3m14 0h3" stroke={controlTextColor} strokeWidth={1.5} />
             </Svg>
           </Pressable>
         )}
-        {(inProfile || isFullscreen) && picker && (
+        {picker && (
           <Pressable accessibilityRole="button" accessibilityLabel={routeMap.chooseRoute}
             accessibilityValue={{ text: route.name }} accessibilityState={{ expanded: pickerOpen }}
-            onPress={() => setPickerOpen(true)} style={styles.routeSelect}>
-            <Text numberOfLines={1} ellipsizeMode="tail" style={styles.routeSelectText}>{route.name}</Text>
+            onPress={() => setPickerOpen(true)} style={[styles.routeSelect, { backgroundColor: controlBackgroundColor }]}>
+            <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.routeSelectText, { color: controlTextColor }]}>{route.name}</Text>
             <Svg width={16} height={16} viewBox="0 0 16 16">
-              <Path d="m4 6 4 4 4-4" stroke="#e2e8f0" strokeWidth={1.5} fill="none" />
+              <Path d="m4 6 4 4 4-4" stroke={controlTextColor} strokeWidth={1.5} fill="none" />
             </Svg>
           </Pressable>
         )}
-        {closeButton && <FullscreenButton {...closeButton} />}
+        {closeButton && (
+          <FullscreenButton {...closeButton} controlBackgroundColor={controlBackgroundColor} controlTextColor={controlTextColor} />
+        )}
       </View>
     );
   }
@@ -255,8 +289,19 @@ function RouteMapContent({
     <>
       {renderTopControls("map")}
       {points.length > 0 && (
-        <View style={[styles.chart, isHorizontal && styles.landscapeChart]}>
+        <View style={[
+          styles.chart,
+          appearance?.profileBackgroundColor && { backgroundColor: appearance.profileBackgroundColor },
+          isHorizontal && styles.landscapeChart,
+          !isFullscreen && mapInsets && {
+            bottom: 10 + mapInsets.bottom,
+            left: 10 + mapInsets.left,
+            ...(!isHorizontal && { right: 10 + mapInsets.right }),
+          },
+        ]}>
           <ChartPanel route={route} prepared={prepared} selected={selected} onSelect={selectChartPoint}
+            controlTextColor={controlTextColor} profileAccentColor={appearance?.profileAccentColor}
+            profileHeaderAccentColor={appearance?.profileHeaderAccentColor}
             expand={{ label: routeMap.expandRouteProfile, onPress: () => setExpanded(true) }} />
         </View>
       )}
@@ -283,6 +328,7 @@ function RouteMapContent({
         }}
         onPress={({ nativeEvent }) => selectCoordinate(nativeEvent.coordinate)}
         toolbarEnabled={false}
+        mapPadding={isFullscreen ? undefined : mapInsets}
       >
         {lines.map((coordinates) => (
           <Polyline key={JSON.stringify([coordinates[0], coordinates[coordinates.length - 1], coordinates.length])}
@@ -296,7 +342,7 @@ function RouteMapContent({
           const inner = waypoint.first ? theme.marker.startInner
             : waypoint.last ? theme.marker.finishInner : theme.marker.inner;
           return (
-            <Marker key={waypoint.id} coordinate={waypoint.coordinate} title={waypoint.name}
+            <Marker key={waypoint.id} coordinate={waypoint.coordinate} accessibilityLabel={waypoint.name}
               zIndex={waypoint.first || waypoint.last ? 2 : 1}
               anchor={{ x: 0.5, y: (labelHeight + size * 0.88) / (labelHeight + size) }}
               onPress={() => selectCoordinate(waypoint.coordinate)}>
@@ -325,7 +371,7 @@ function RouteMapContent({
           </Marker>
         )}
         {routeMarker && (
-          <Marker ref={movingMarker} coordinate={routeMarker} title={mergedLocation ? routeMap.userLocation : undefined}
+          <Marker ref={movingMarker} coordinate={routeMarker} accessibilityLabel={mergedLocation ? routeMap.userLocation : undefined}
             stopPropagation={mergedLocation} anchor={{ x: 0.5, y: 0.5 }} zIndex={mergedLocation ? 4 : 3}>
             <View style={mergedLocation
               ? [styles.userLocationDot, { backgroundColor: theme.dots.mapActive }]
@@ -348,36 +394,43 @@ function RouteMapContent({
     <View style={[styles.container, height === undefined ? styles.defaultSize : { height }, style]}>
       {isFullscreen && (Platform.OS !== "ios" || fullscreen.presented) && <StatusBar barStyle="light-content" />}
       {!isFullscreen && mapContent}
-      <Modal visible={expanded || isFullscreen} onRequestClose={closeModal}
-        presentationStyle={isFullscreen ? "fullScreen" : "pageSheet"}
-        statusBarTranslucent={isFullscreen} navigationBarTranslucent={isFullscreen}
+      <Modal visible={expanded || isFullscreen || Boolean(showPicker)} onRequestClose={closeModal}
+        presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent
         onShow={() => {
           // iOS captures the current status-bar appearance when presenting a modal.
           if (isFullscreen && Platform.OS === "ios") {
             setFullscreen((state) => ({ ...state, presented: true }));
           }
+          if ((expanded || showPicker) && modalStatusBarStyle) {
+            StatusBar.setBarStyle(modalStatusBarStyle);
+          }
         }}
-        supportedOrientations={["portrait", "portrait-upside-down", "landscape"]}>
+        supportedOrientations={supportedOrientations ?? ["portrait", "portrait-upside-down", "landscape"]}>
         <SafeAreaProvider style={styles.modal}>
+          {(expanded || showPicker) && modalStatusBarStyle && <StatusBar barStyle={modalStatusBarStyle} />}
           {isFullscreen && mapContent}
           {expanded && (
-            <SafeAreaView style={[styles.modal, isFullscreen && StyleSheet.absoluteFill]}
+            <SafeAreaView style={[styles.modal, { backgroundColor: profileFullscreenBackgroundColor },
+              isFullscreen && StyleSheet.absoluteFill]}
               accessibilityViewIsModal={!showPicker} accessibilityElementsHidden={Boolean(showPicker)}
               importantForAccessibility={showPicker ? "no-hide-descendants" : "auto"}>
               <View style={styles.mapContent}>
-                <View style={styles.expandedChart}>
-                  <ChartPanel route={route} prepared={prepared} selected={selected} onSelect={selectChartPoint} />
+                <View style={[styles.expandedChart, { backgroundColor: profileFullscreenBackgroundColor }]}>
+                  <ChartPanel route={route} prepared={prepared} selected={selected} onSelect={selectChartPoint}
+                    controlTextColor={controlTextColor} profileAccentColor={appearance?.profileAccentColor} />
                 </View>
                 {renderTopControls("profile")}
               </View>
             </SafeAreaView>
           )}
           {showPicker && (
-            <SafeAreaView style={[styles.modal, StyleSheet.absoluteFill]} accessibilityViewIsModal>
+            <SafeAreaView style={[styles.modal, StyleSheet.absoluteFill, {
+              backgroundColor: routePickerBackgroundColor ?? styles.modal.backgroundColor,
+            }]} accessibilityViewIsModal>
               {showPicker.renderRoutePicker({
                 routes: showPicker.routes,
                 selectedRouteId: route.id,
-                onDismiss: () => setPickerOpen(false),
+                onDismiss: dismissRoutePicker,
                 onSelectRoute: chooseRoute,
               })}
             </SafeAreaView>
@@ -388,38 +441,45 @@ function RouteMapContent({
   );
 }
 
-function FullscreenButton({ label, onPress, close }: {
+function FullscreenButton({ label, onPress, close, controlBackgroundColor, controlTextColor }: {
   label: string;
   onPress: () => void;
   close: boolean;
+  controlBackgroundColor: string;
+  controlTextColor: string;
 }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
-      style={styles.mapControlButton}>
+      style={[styles.mapControlButton, { backgroundColor: controlBackgroundColor }]}>
       {close ? (
         <Svg width={24} height={24} viewBox="0 0 24 24">
-          <Path d="M6 6l12 12M18 6L6 18" stroke="#e2e8f0" strokeWidth={2} strokeLinecap="round" />
+          <Path d="M6 6l12 12M18 6L6 18" stroke={controlTextColor} strokeWidth={2} strokeLinecap="round" />
         </Svg>
-      ) : <ExpandIcon />}
+      ) : <ExpandIcon color={controlTextColor} />}
     </Pressable>
   );
 }
 
-function ExpandIcon() {
+function ExpandIcon({ color }: { color: string }) {
   return (
     <Svg width={24} height={24} viewBox="0 0 24 24">
-      <Path fill="#e2e8f0"
+      <Path fill={color}
         d="M5 19h5v-2H7v-3H5zm0-9h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z" />
     </Svg>
   );
 }
 
-function ChartPanel({ expand, route, prepared, selected, onSelect }: {
+function ChartPanel({
+  expand, route, prepared, selected, onSelect, controlTextColor, profileAccentColor, profileHeaderAccentColor,
+}: {
   route: RouteConfig;
   prepared: PreparedRoute;
   selected?: ElevationPoint;
   onSelect: (point: ElevationPoint) => void;
   expand?: { label: string; onPress: () => void };
+  controlTextColor: string;
+  profileAccentColor?: string;
+  profileHeaderAccentColor?: string;
 }) {
   const { tooltip } = useTheme();
   const [layout, setLayout] = useState({ width: 0, height: 0 });
@@ -433,17 +493,20 @@ function ChartPanel({ expand, route, prepared, selected, onSelect }: {
     <>
       {expand && (
         <View style={[styles.chartHeader, { backgroundColor: tooltip.background }]}>
-          {selected && <ProfileDetails route={route} selected={selected} markers={prepared.markers} compact />}
+          {selected && <ProfileDetails route={route} selected={selected} markers={prepared.markers} compact
+            profileAccentColor={profileAccentColor} profileHeaderAccentColor={profileHeaderAccentColor} />}
           <Pressable accessibilityRole="button" accessibilityLabel={expand.label}
             onPress={expand.onPress} style={styles.toggle}>
-            <ExpandIcon />
+            <ExpandIcon color={controlTextColor} />
           </Pressable>
         </View>
       )}
       <View style={[styles.chartBody, expand && styles.compactChartBody]} onLayout={measure}>
         <ElevationChart key={route.id} route={route} prepared={prepared}
-          selected={selected} onSelect={onSelect} bottomInset={expand ? 5 : 16} {...layout} />
-        {!expand && selected && <ProfileDetails route={route} selected={selected} markers={prepared.markers} />}
+          selected={selected} onSelect={onSelect} bottomInset={expand ? 5 : 16}
+          profileAccentColor={profileAccentColor} {...layout} />
+        {!expand && selected && <ProfileDetails route={route} selected={selected} markers={prepared.markers}
+          profileAccentColor={profileAccentColor} />}
       </View>
     </>
   );

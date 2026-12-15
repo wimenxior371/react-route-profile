@@ -7,6 +7,7 @@ import { createProfilePath } from "../packages/react-route-profile/src/native/pr
 let dimensions = { width: 390, height: 820 };
 let chartSize = { width: 360, height: 180 };
 const setCamera = mock();
+const setBarStyle = mock();
 const setMarkerCoordinates = mock();
 let reduceMotion = true;
 const scrollTo = mock();
@@ -14,14 +15,16 @@ const getCamera = mock(async () => ({
   center: { latitude: 50.2, longitude: 22.1 }, zoom: 16, altitude: 500, heading: 0, pitch: 0,
 }));
 type Coordinate = { latitude: number; longitude: number };
+type ResponderEvent = { nativeEvent: { locationX: number; locationY?: number; pageX?: number; pageY?: number } };
 type NativeProps = {
   children?: ReactNode;
   coordinate?: Coordinate;
   accessibilityLabel?: string;
   accessibilityValue?: { now: number };
   onLayout?: (event: { nativeEvent: { layout: typeof chartSize } }) => void;
-  onResponderGrant?: (event: { nativeEvent: { locationX: number } }) => void;
-  onResponderMove?: (event: { nativeEvent: { locationX: number } }) => void;
+  onResponderGrant?: (event: ResponderEvent) => void;
+  onResponderMove?: (event: ResponderEvent) => void;
+  onResponderRelease?: (event: ResponderEvent) => void;
   onStartShouldSetResponder?: () => boolean;
   onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
 };
@@ -30,6 +33,7 @@ type MapProps = {
   initialCamera: { zoom: number };
   provider: string;
   mapType: string;
+  mapPadding?: { top: number; left: number; right: number; bottom: number };
   onPress: (event: { nativeEvent: { coordinate: Coordinate } }) => void;
   onTouchStart: () => void;
 };
@@ -78,16 +82,18 @@ mock.module("react-native", () => ({
     useImperativeHandle(ref, () => ({ scrollTo }));
     return <div data-horizontal={horizontal} data-bounces={bounces} data-overscroll={overScrollMode}>{children}</div>;
   }),
-  StatusBar({ barStyle }: { barStyle: string }) { return <span data-status-style={barStyle} />; },
+  StatusBar: Object.assign(({ barStyle }: { barStyle: string }) => <span data-status-style={barStyle} />, {
+    setBarStyle,
+  }),
   Text({ children }: NativeProps) { return <span>{children}</span>; },
-  Modal({ visible, onRequestClose, onShow, children, presentationStyle, statusBarTranslucent, navigationBarTranslucent }: NativeProps & {
+  Modal({ visible, onRequestClose, onShow, children, presentationStyle, statusBarTranslucent, navigationBarTranslucent, supportedOrientations }: NativeProps & {
     visible: boolean; onRequestClose: () => void; onShow: () => void; presentationStyle: string;
     statusBarTranslucent: boolean; navigationBarTranslucent: boolean;
   }) {
     closeModal = onRequestClose;
     useLayoutEffect(() => { if (visible) onShow(); }, [visible]);
     return visible ? (
-      <div role="dialog" data-presentation={presentationStyle}
+      <div role="dialog" data-presentation={presentationStyle} data-orientations={supportedOrientations.join(",")}
         data-under-status-bar={statusBarTranslucent} data-under-navigation-bar={navigationBarTranslucent}>{children}</div>
     ) : null;
   },
@@ -108,9 +114,9 @@ mock.module("react-native-maps", () => ({
     useImperativeHandle(ref, () => ({ setCamera, getCamera }), []);
     return <div data-provider={props.provider}>{children}</div>;
   }),
-  Marker: forwardRef(({ coordinate, children, title, onPress }: NativeProps & { title?: string; onPress: () => void }, ref) => {
+  Marker: forwardRef(({ coordinate, children, title, accessibilityLabel, onPress }: NativeProps & { title?: string; onPress: () => void }, ref) => {
     useImperativeHandle(ref, () => ({ setCoordinates: setMarkerCoordinates }), []);
-    return <div data-marker={title ?? "active"} data-latitude={coordinate?.latitude} onClick={onPress}>{children}</div>;
+    return <div data-marker={title ?? accessibilityLabel ?? "active"} data-callout={title} data-latitude={coordinate?.latitude} onClick={onPress}>{children}</div>;
   }),
   Polyline({ coordinates }: { coordinates: unknown[] }) {
     return <div data-polyline={coordinates.length} />;
@@ -137,6 +143,7 @@ let view: ReturnType<typeof mount>;
 
 beforeEach(() => {
   setCamera.mockClear();
+  setBarStyle.mockClear();
   setMarkerCoordinates.mockClear();
   reduceMotion = true;
   scrollTo.mockClear();
@@ -163,6 +170,7 @@ test("uses Google Maps, the shared route and textures, and the orientation-speci
   expect(view.container.querySelector("[data-polyline]")?.getAttribute("data-polyline")).toBe("3");
   expect([...view.container.querySelectorAll("[data-marker]")].map((marker) => marker.getAttribute("data-marker")))
     .toEqual(["Start", "Ridge", "Finish"]);
+  expect(view.container.querySelector("[data-marker='Ridge']")?.hasAttribute("data-callout")).toBe(false);
   expect(view.container.querySelector("rect[fill='url(#surface-asphalt)']")).toBeTruthy();
   expect(view.container.textContent).toContain("A12");
   expect(SurfaceType.Natural).toBe("natural");
@@ -256,6 +264,52 @@ test("keeps the elevation line above the strips and reserves height only for str
   await view.render(<RouteMap route={{ ...route, routes: undefined }} defaultFullscreen={false} />);
   expect(maxLineY()).toBeLessThan(y("url(#surface-asphalt)"));
   expect(y("url(#surface-asphalt)")).toBe(bothStripsY + 16);
+});
+
+test("taps the native surface strip for its label without moving the selected point", async () => {
+  await view.render(<RouteMap route={route} defaultFullscreen={false} />);
+  await act(async () => controls.onResponderGrant?.({ nativeEvent: { locationX: 350 } }));
+  expect(controls.accessibilityValue?.now).toBe(points[2].distance);
+  setCamera.mockClear();
+
+  const surfaceY = Number(view.container.querySelector("rect[fill='url(#surface-asphalt)']")?.getAttribute("y"));
+  const touch = { nativeEvent: { locationX: 65, locationY: surfaceY + 2, pageX: 65, pageY: surfaceY + 2 } };
+  await act(async () => {
+    controls.onResponderGrant?.(touch);
+    controls.onResponderRelease?.(touch);
+  });
+
+  expect(view.container.textContent).toContain("Asphalt (0 km - 2.4 km)");
+  expect(controls.accessibilityValue?.now).toBe(points[2].distance);
+  expect(setCamera).not.toHaveBeenCalled();
+  await act(async () => controls.onResponderGrant?.({ nativeEvent: { locationX: 350, locationY: 60 } }));
+  expect(view.container.textContent).not.toContain("Asphalt (0 km - 2.4 km)");
+});
+
+test("opens the embedded route picker without a location, fullscreen controls, or a selected profile point", async () => {
+  const secondRoute = { ...route, id: "second", name: "Second route" };
+  const onRoutePickerDismiss = mock();
+  const mapInsets = { top: 30, left: 6, right: 8, bottom: 72 };
+  await view.render(<RouteMap routes={[route, secondRoute]} allowFullscreen={false}
+    mapInsets={mapInsets} supportedOrientations={["portrait"]} onRoutePickerDismiss={onRoutePickerDismiss}
+    appearance={{ modalStatusBarStyle: "dark-content" }}
+    renderRoutePicker={({ onDismiss }) => <button onClick={onDismiss}>Dismiss picker</button>} />);
+
+  const open = view.container.querySelector<HTMLElement>("button[aria-label='Choose route']")!;
+  expect(open).toBeTruthy();
+  expect(camera.mapPadding).toEqual(mapInsets);
+  await act(async () => open.click());
+  const dialog = view.container.querySelector("[role='dialog']");
+  expect(dialog?.getAttribute("data-presentation")).toBe("fullScreen");
+  expect(dialog?.getAttribute("data-orientations")).toBe("portrait");
+  expect(setBarStyle).toHaveBeenCalledWith("dark-content");
+  await act(async () => closeModal());
+  expect(view.container.querySelector("[role='dialog']")).toBeNull();
+  expect(onRoutePickerDismiss).toHaveBeenCalledTimes(1);
+
+  await act(async () => open.click());
+  await act(async () => view.container.querySelector<HTMLElement>("[role='dialog'] button")?.click());
+  expect(onRoutePickerDismiss).toHaveBeenCalledTimes(2);
 });
 
 test("synchronizes chart gestures, map taps, and accessible chart actions", async () => {
@@ -652,5 +706,5 @@ test("can hide the map fullscreen control independently of chart expansion", asy
   expect(view.container.querySelector("button[aria-label='Open route map fullscreen']")).toBeNull();
   const chartControl = view.container.querySelector<HTMLElement>("button[aria-label='Expand route profile']");
   await act(async () => chartControl!.click());
-  expect(view.container.querySelector("[role='dialog']")?.getAttribute("data-presentation")).toBe("pageSheet");
+  expect(view.container.querySelector("[role='dialog']")?.getAttribute("data-presentation")).toBe("fullScreen");
 });
