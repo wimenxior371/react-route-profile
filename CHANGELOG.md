@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5
+
+- Native maps open at the nearest route position when a location is available. Later GPS fixes leave the camera in place.
+- Native route pickers can stay open while a new route loads with `onSelectRoute(routeId, true)`. Embedded iOS maps stay attached behind the picker.
+
 ## 1.0.4
 
 - Added the `react-route-profile/expo-web` entry point with responsive map controls, route selection, fullscreen views, and light and dark themes.

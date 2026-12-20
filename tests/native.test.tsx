@@ -30,7 +30,8 @@ type NativeProps = {
 };
 type MapProps = {
   children?: ReactNode;
-  initialCamera: { zoom: number };
+  initialCamera: { center: Coordinate; zoom: number };
+  onMapReady?: () => void;
   provider: string;
   mapType: string;
   mapPadding?: { top: number; left: number; right: number; bottom: number };
@@ -52,6 +53,7 @@ let pressChart: {
   onPress: (event: ChartPressEvent) => void;
 };
 let camera: MapProps;
+let mountedCamera: MapProps["initialCamera"];
 let closeModal: () => void;
 
 mock.module("react-native", () => ({
@@ -111,6 +113,7 @@ mock.module("react-native-maps", () => ({
   PROVIDER_GOOGLE: "google",
   default: forwardRef(({ children, ...props }: MapProps, ref) => {
     camera = props;
+    useLayoutEffect(() => { mountedCamera = props.initialCamera; }, []);
     useImperativeHandle(ref, () => ({ setCamera, getCamera }), []);
     return <div data-provider={props.provider}>{children}</div>;
   }),
@@ -166,7 +169,8 @@ test("uses Google Maps, the shared route and textures, and the orientation-speci
   expect(camera.provider).toBe("google");
   expect(camera.initialCamera.zoom).toBe(11);
   expect(camera.mapType).toBe("satellite");
-  expect(setCamera).toHaveBeenCalledWith({ center: { latitude: 49, longitude: 21 }, zoom: 11 });
+  expect(mountedCamera.center).toEqual({ latitude: 49, longitude: 21 });
+  expect(setCamera).not.toHaveBeenCalled();
   expect(view.container.querySelector("[data-polyline]")?.getAttribute("data-polyline")).toBe("3");
   expect([...view.container.querySelectorAll("[data-marker]")].map((marker) => marker.getAttribute("data-marker")))
     .toEqual(["Start", "Ridge", "Finish"]);
@@ -214,7 +218,8 @@ test("starts at the on-route location and merges the location and profile marker
   const userLocation = { latitude: 49, longitude: 21 };
   await view.render(<RouteMap route={route} userLocation={userLocation} defaultFullscreen={false} />);
 
-  expect(setCamera).toHaveBeenLastCalledWith({ center: userLocation, zoom: 11 });
+  expect(mountedCamera.center).toEqual(userLocation);
+  expect(setCamera).not.toHaveBeenCalled();
   expect(view.container.textContent).toContain("Elevation: 800 m");
   expect(view.container.querySelectorAll("[data-marker='Your location']")).toHaveLength(1);
   expect(view.container.querySelector("[data-marker='active']")).toBeNull();
@@ -230,17 +235,25 @@ test("starts at the on-route location and merges the location and profile marker
   expect(view.container.querySelector("[data-marker='active']")).toBeNull();
 });
 
-test("starts at the closest route point when the first location fix is off-route", async () => {
+test("a late first location updates the marker without recentering the map", async () => {
   await view.render(<RouteMap route={route} defaultFullscreen={false} />);
+  await view.render(<RouteMap route={route} defaultFullscreen={false} userLocation={{ latitude: 47.9, longitude: 19.9 }} />);
+  expect(camera.initialCamera.center).toEqual({ latitude: 49, longitude: 21 });
+  expect(setCamera).not.toHaveBeenCalled();
+  expect(view.container.querySelector("[data-marker='active']")?.getAttribute("data-latitude")).toBe("48");
+});
+
+test("starts at the closest route point when the first location fix is off-route", async () => {
   const firstFix = { latitude: 47.9, longitude: 19.9 };
   await view.render(<RouteMap route={route} defaultFullscreen={false} userLocation={firstFix} />);
 
-  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 48, longitude: 20 }, zoom: 11 });
+  expect(mountedCamera.center).toEqual({ latitude: 48, longitude: 20 });
+  expect(setCamera).not.toHaveBeenCalled();
   expect(view.container.querySelector("[data-marker='Your location']")?.getAttribute("data-latitude")).toBe("47.9");
   expect(view.container.querySelector("[data-marker='active']")?.getAttribute("data-latitude")).toBe("48");
 
-  setCamera.mockClear();
   await view.render(<RouteMap route={route} defaultFullscreen={false} userLocation={{ latitude: 48.1, longitude: 20.3 }} />);
+  expect(camera.initialCamera.center).toEqual(mountedCamera.center);
   expect(setCamera).not.toHaveBeenCalled();
   expect(view.container.querySelector("[data-marker='active']")?.getAttribute("data-latitude")).toBe("48");
 });
@@ -300,7 +313,7 @@ test("opens the embedded route picker without a location, fullscreen controls, o
   expect(camera.mapPadding).toEqual(mapInsets);
   await act(async () => open.click());
   const dialog = view.container.querySelector("[role='dialog']");
-  expect(dialog?.getAttribute("data-presentation")).toBe("fullScreen");
+  expect(dialog?.getAttribute("data-presentation")).toBe("overFullScreen");
   expect(dialog?.getAttribute("data-orientations")).toBe("portrait");
   expect(setBarStyle).toHaveBeenCalledWith("dark-content");
   await act(async () => closeModal());
@@ -626,6 +639,30 @@ test("lets a launcher close the fullscreen map and collapses the profile first o
   await act(async () => button("Close route map")!.click());
   expect(onClose).toHaveBeenCalledTimes(2);
   expect(getCamera).not.toHaveBeenCalled();
+});
+
+test("the host can leave the picker open until the replacement map is ready", async () => {
+  const second = { ...route, id: "second", name: "Second route", zoomVertical: 9 };
+  const onDismissed = mock();
+  let dismiss: () => void;
+  await view.render(<RouteMap routes={[route, second]} allowFullscreen={false}
+    userLocation={{ latitude: 47.9, longitude: 19.9 }}
+    onRoutePickerDismiss={onDismissed} onMapReady={() => dismiss()}
+    renderRoutePicker={({ onSelectRoute, onDismiss, selectedRouteId }) => {
+      dismiss = onDismiss;
+      return <button data-route-id={selectedRouteId} onClick={() => onSelectRoute(second.id, true)}>Switch</button>;
+    }} />);
+
+  await act(async () => view.container.querySelector<HTMLElement>("button[aria-label='Choose route']")!.click());
+  await act(async () => view.container.querySelector<HTMLElement>("[data-route-id]")!.click());
+  expect(view.container.querySelector("[data-route-id]")?.getAttribute("data-route-id")).toBe(second.id);
+  expect(mountedCamera.zoom).toBe(9);
+  expect(mountedCamera.center).toEqual({ latitude: 48, longitude: 20 });
+  expect(setCamera).not.toHaveBeenCalled();
+  expect(onDismissed).not.toHaveBeenCalled();
+  await act(async () => camera.onMapReady?.());
+  expect(view.container.querySelector("[role='dialog']")).toBeNull();
+  expect(onDismissed).toHaveBeenCalledTimes(1);
 });
 
 test("uses the host picker to switch routes while keeping the fullscreen map open", async () => {

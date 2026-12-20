@@ -63,11 +63,13 @@ If your app already wraps its root in `SafeAreaProvider`, use that provider for 
 
 ### Current location
 
-Pass `userLocation={{ latitude, longitude }}` to show the user marker and **Center on my location**. The initial fix selects the nearest point on the route. When the active route point is within 10 meters of the user, one green marker represents both. The center button moves the camera to the latest supplied location and resets selection to the closest route point. It is available on the map and in the expanded profile. The host app provides location updates and manages permissions. Pass `null` or omit the prop when the position is unavailable.
+Pass `userLocation={{ latitude, longitude }}` to show the user marker and **Center on my location**. When a route opens with a location available, its first camera position is the nearest point on the route, or the supplied location if the route has no line. Otherwise the map opens at the configured route center. A later first fix selects the nearest route point without moving the camera. When the active route point is within 10 meters of the user, one green marker represents both. The center button moves the camera to the latest supplied location and resets selection to the closest route point. It is available on the map and in the expanded profile. The host app provides location updates and manages permissions. Pass `null` or omit the prop when the position is unavailable.
 
 ### Multiple routes
 
 Pass `routes` with `renderRoutePicker` to let users switch routes from the embedded or fullscreen map and the expanded profile. The first route is selected initially. The selector truncates long route names. The library supplies the modal, and the host renders its contents using `routes`, `selectedRouteId`, `onSelectRoute(routeId)`, and `onDismiss()`. The example aligns the picker with the map controls. Use the optional `onRoutePickerDismiss` callback to cancel pending work when the picker closes via `onDismiss()` or Android Back.
+
+By default, `onSelectRoute(routeId)` closes the picker immediately. To show progress while the new map loads, call `onSelectRoute(routeId, true)` and call `onDismiss()` when the new map fires `onMapReady`. If the user picks the current route, dismiss directly because the map stays mounted.
 
 ```tsx
 <RouteMap

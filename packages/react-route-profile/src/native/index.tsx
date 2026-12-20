@@ -34,7 +34,7 @@ export { SurfaceType, type RouteConfig } from "../types";
 export interface RoutePickerProps {
   routes: readonly RouteConfig[];
   selectedRouteId: string;
-  onSelectRoute: (routeId: string) => void;
+  onSelectRoute: (routeId: string, keepPickerOpen?: boolean) => void;
   onDismiss: () => void;
 }
 
@@ -122,7 +122,7 @@ function RouteMapContent({
   ), [routeLines]);
   const profilePath = useMemo(() => createProfilePath(lines), [lines]);
   const profileCamera = useProfileCamera(map, movingMarker, profilePath);
-  const [focus, setFocus] = useState<{ routeId: string; distance?: number; coordinate: LatLng }>();
+  const [focus, setFocus] = useState<{ routeId: string; distance?: number }>();
   const locationHandledForRoute = useRef<string>(undefined);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -143,31 +143,41 @@ function RouteMapContent({
   const zoom = isHorizontal ? route.zoomHorizontal ?? DEFAULT_ZOOM_HORIZONTAL
     : route.zoomVertical ?? DEFAULT_ZOOM_VERTICAL;
 
+  // MapView is keyed by route. Snapshot its opening position before the first native frame.
+  const openingCenter = useMemo(() => {
+    if (userLocation) return profilePath?.nearest(userLocation, 0)?.coordinate ?? userLocation;
+    return { latitude: lat, longitude: lng };
+  }, [route.id]);
+
+  // Only an in-place change to the route camera (e.g. rotation) needs an imperative update.
+  const previousCamera = useRef({ routeId: route.id, lat, lng, zoom });
   useEffect(() => {
-    map.current?.setCamera({ center: { latitude: lat, longitude: lng }, zoom });
-  }, [lat, lng, zoom]);
+    const previous = previousCamera.current;
+    previousCamera.current = { routeId: route.id, lat, lng, zoom };
+    if (previous.routeId === route.id && (previous.lat !== lat || previous.lng !== lng || previous.zoom !== zoom)) {
+      map.current?.setCamera({ center: { latitude: lat, longitude: lng }, zoom });
+    }
+  }, [route.id, lat, lng, zoom]);
 
   const focusOnLocation = useCallback((location: LatLng) => {
     locationHandledForRoute.current = route.id;
     const position = profilePath?.nearest(location, 0);
-    if (!position) return location;
+    if (!position) return;
 
     const { coordinate } = position;
     const sample = findNearestPoint(points, [coordinate.latitude, coordinate.longitude]);
-    setFocus({ routeId: route.id, distance: sample?.distance, coordinate });
+    setFocus({ routeId: route.id, distance: sample?.distance });
     profileCamera.showMarker(coordinate);
-    return coordinate;
   }, [points, profileCamera.showMarker, profilePath, route.id]);
 
   useEffect(() => {
     if (!userLocation || locationHandledForRoute.current === route.id) return;
-    const center = focusOnLocation(userLocation);
-    map.current?.setCamera({ center, zoom });
-  }, [focusOnLocation, route.id, userLocation, zoom]);
+    focusOnLocation(userLocation);
+  }, [focusOnLocation, route.id, userLocation]);
 
-  function select(point: ElevationPoint, coordinate: LatLng) {
+  function select(point: ElevationPoint) {
     locationHandledForRoute.current = route.id;
-    setFocus({ routeId: route.id, distance: point.distance, coordinate });
+    setFocus({ routeId: route.id, distance: point.distance });
   }
 
   function positionOnRoute(point: ElevationPoint) {
@@ -178,7 +188,7 @@ function RouteMapContent({
 
   function selectChartPoint(point: ElevationPoint) {
     const position = positionOnRoute(point);
-    select(point, position.coordinate);
+    select(point);
     profileCamera.moveTo(position);
   }
 
@@ -187,7 +197,7 @@ function RouteMapContent({
     const point = findNearestPoint(points, [latitude, longitude]);
     if (point) {
       const { coordinate } = positionOnRoute(point);
-      select(point, coordinate);
+      select(point);
       profileCamera.showMarker(coordinate);
     }
   }
@@ -220,7 +230,7 @@ function RouteMapContent({
     else closeFullscreen();
   }
 
-  function chooseRoute(routeId: string) {
+  function chooseRoute(routeId: string, keepPickerOpen = false) {
     if (!picker?.routes.some(({ id }) => id === routeId)) return;
     if (routeId !== route.id) {
       profileCamera.cancelPending();
@@ -228,7 +238,7 @@ function RouteMapContent({
       setFullscreen((state) => ({ ...state, camera: undefined, routeId: undefined }));
       picker.setSelectedRouteId(routeId);
     }
-    setPickerOpen(false);
+    if (!keepPickerOpen) setPickerOpen(false);
   }
 
   function renderTopControls(view: "map" | "profile") {
@@ -319,7 +329,7 @@ function RouteMapContent({
         provider={PROVIDER_GOOGLE}
         mapType={mapType}
         initialCamera={(fullscreen.routeId === route.id ? fullscreen.camera : undefined) ?? {
-          center: currentFocus?.coordinate ?? { latitude: lat, longitude: lng }, zoom, altitude: 0, heading: 0, pitch: 0,
+          center: openingCenter, zoom, altitude: 0, heading: 0, pitch: 0,
         }}
         onMapReady={onMapReady}
         onTouchStart={() => {
@@ -395,7 +405,9 @@ function RouteMapContent({
       {isFullscreen && (Platform.OS !== "ios" || fullscreen.presented) && <StatusBar barStyle="light-content" />}
       {!isFullscreen && mapContent}
       <Modal visible={expanded || isFullscreen || Boolean(showPicker)} onRequestClose={closeModal}
-        presentationStyle="fullScreen" statusBarTranslucent navigationBarTranslucent
+        // Keep the embedded iOS map attached while the picker waits for onMapReady.
+        presentationStyle={isFullscreen || expanded ? "fullScreen" : "overFullScreen"}
+        statusBarTranslucent navigationBarTranslucent
         onShow={() => {
           // iOS captures the current status-bar appearance when presenting a modal.
           if (isFullscreen && Platform.OS === "ios") {
