@@ -57,6 +57,12 @@
   gap: 12px;
 }
 
+.rrpCollapsed .rrpToolbarSide {
+  color: #e2e8f0;
+  padding-left: 10px;
+  font-size: 14px;
+}
+
 .rrpToolbarSide,
 .rrpToolbarCenter {
   min-width: 0;
@@ -76,6 +82,8 @@
   padding: 0;
   background: transparent;
   justify-self: end;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .rrpIconButton:active {
@@ -218,4 +226,132 @@
     gap: 8px;
     font-size: 11px;
   }
+}
+
+/* Keep the Mapbox logo and attribution interactive below the profile. */
+.rrpRoot[data-provider="mapbox"] .rrpChartLayer:not(.rrpChartLayerExpanded) {
+  bottom: calc(38px + var(--rrp-profile-bottom-inset, 0px));
+}
+
+.mapTypeControl,
+.rotation,
+.rrpRoot :global(.mapboxgl-ctrl-group:has(> .mapboxgl-ctrl-fullscreen, > .mapboxgl-ctrl-shrink)) {
+  --rrp-map-button-size: 44px;
+  border-radius: 10px;
+  color: var(--rrp-control-foreground, #e2e8f0);
+  background: var(--rrp-control-background, rgba(15, 23, 42, 0.88));
+  box-shadow: var(--rrp-control-shadow, none);
+}
+
+.mapTypeControl,
+.rotation button,
+.rrpRoot :global(button:is(.mapboxgl-ctrl-fullscreen, .mapboxgl-ctrl-shrink)) {
+  width: var(--rrp-map-button-size);
+  height: var(--rrp-map-button-size);
+}
+
+/* Match the profile's MdFullscreen and MdFullscreenExit inside Mapbox's own button. */
+.rrpRoot :global(.mapboxgl-ctrl-fullscreen) {
+  --rrp-fullscreen-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z'/%3E%3C/svg%3E");
+}
+
+.rrpRoot :global(.mapboxgl-ctrl-shrink) {
+  --rrp-fullscreen-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 16h3v3h2v-5H5zm3-8H5v2h5V5H8zm6 11h2v-3h3v-2h-5zm2-11V5h-2v5h5V8z'/%3E%3C/svg%3E");
+}
+
+.rrpRoot :global(.mapboxgl-ctrl button:is(.mapboxgl-ctrl-fullscreen, .mapboxgl-ctrl-shrink)) {
+  color: inherit;
+}
+
+.rrpRoot :global(.mapboxgl-ctrl button:is(.mapboxgl-ctrl-fullscreen, .mapboxgl-ctrl-shrink) .mapboxgl-ctrl-icon) {
+  background: currentColor;
+  mask: var(--rrp-fullscreen-icon) center / 28px 28px no-repeat;
+}
+
+.mapTypeControl {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  pointer-events: auto;
+}
+
+.mapTypeControl.floating {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+}
+
+.mapTypeControl:focus-within {
+  outline: 2px solid #38bdf8;
+}
+
+.mapTypeControl select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.rotation {
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  right: calc(10px + var(--rrp-map-button-size) + 8px);
+  display: flex;
+}
+
+.rotation[data-below-toolbar="true"] {
+  top: calc(62px + env(safe-area-inset-top, 0px));
+  right: calc(10px + env(safe-area-inset-right, 0px));
+}
+
+.rotation button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: inherit;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: 600 12px system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.rotation button:is(:hover, :active),
+.rrpRoot :global(.mapboxgl-ctrl button:is(.mapboxgl-ctrl-fullscreen, .mapboxgl-ctrl-shrink):is(:hover, :active)) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.rotation button:focus-visible {
+  outline: 2px solid #38bdf8;
+}
+
+.rotation svg {
+  width: 22px;
+  height: 22px;
+}
+
+.rrpChartLayer.rrpCollapsed {
+  height: auto;
+}
+
+.rotation button span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  font-size: 14px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.rotation button[aria-pressed="true"] span {
+  background: #a3e635;
+  border-color: #a3e635;
+  color: #0f172a;
 }

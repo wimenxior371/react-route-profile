@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { availableProviders } from "../packages/example-route/providers";
+import { hasGoogleMaps } from "../example-native/googleConfig";
 import { buildMarkerIcon } from "../packages/react-route-profile/src/components/icons/buildMarkerIcon";
 import {
   computeMinMax, computeRoundedDomainAndTicks, findNearestPoint,
@@ -144,4 +146,18 @@ test("uses shared marker artwork and scales theme labels across orientations", (
   expect(narrow.map.markerLabelFontWeight).toBe("400");
   expect(narrow.markerShape.text.fontSize).toBeLessThan(20);
   expect(narrow.chart.yAxisWidth).toBeGreaterThanOrEqual(48);
+});
+
+test("examples use configured map providers and respect the current native platform", () => {
+  const ids = (mapbox: boolean, google: boolean) => availableProviders(mapbox, google).map((p) => p.id);
+  expect(ids(false, false)).toEqual([]);
+  expect(ids(true, false)).toEqual(["mapbox"]);
+  expect(ids(false, true)).toEqual(["google"]);
+  expect(ids(true, true)).toEqual(["mapbox", "google"]);
+  const config = { plugins: ["@rnmapbox/maps", ["react-native-maps", { iosGoogleMapsApiKey: "ios", androidGoogleMapsApiKey: " " }]] };
+  expect(hasGoogleMaps(config, "ios")).toBe(true);
+  expect(hasGoogleMaps(JSON.stringify(config), "android")).toBe(false);
+  expect(hasGoogleMaps(JSON.stringify({ plugins: [["react-native-maps", { androidGoogleMapsApiKey: "android" }]] }), "android")).toBe(true);
+  expect(hasGoogleMaps(undefined, "ios")).toBe(false);
+  expect(hasGoogleMaps("bad", "android")).toBe(false);
 });

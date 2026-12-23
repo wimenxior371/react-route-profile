@@ -1,17 +1,56 @@
-import { exampleRoutes, nativeTutorial, sampleLocation, tutorial } from "@rrp/example-route";
+import { requireOptionalNativeModule } from "expo";
+import { availableProviders, exampleRoutes, nativeTutorial, sampleLocation, tutorial } from "@rrp/example-route";
 import { useState } from "react";
-import { Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, NativeModules, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { RouteMap } from "react-route-profile/native";
+import {
+  GoogleMapType, googleMapTypes, MapboxMapType, MapTypePicker, RouteMap,
+  type MapType, type MapboxProvider,
+} from "react-route-profile/native";
 import { version } from "../packages/react-route-profile/package.json";
+import { hasGoogleMaps } from "./googleConfig";
+import { OfflineMap, useOfflineMap } from "./OfflineMap";
 import { RoutePicker } from "./RoutePicker";
 
+const token = process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN?.trim();
+
+const mapbox: MapboxProvider | undefined = token && NativeModules.RNMBXModule
+  ? { type: "mapbox", accessToken: token, sdk: require("@rnmapbox/maps").default }
+  : undefined;
+
+const embedded = requireOptionalNativeModule<{ manifest?: unknown }>("ExponentConstants");
+const providers = availableProviders(!!mapbox, hasGoogleMaps(embedded?.manifest, Platform.OS));
 const INTRO_PADDING = 24;
 const routePreview = require("./assets/route-preview.jpg");
 const landscapeRoutePreview = require("./assets/route-preview-landscape.jpg");
 
 export default function App() {
+  const [useMapbox, setUseMapbox] = useState(Boolean(mapbox));
   const [mapOpen, setMapOpen] = useState(false);
+  const [mapboxStyle, setMapboxStyle] = useState(MapboxMapType.Outdoors3D);
+  const [googleType, setGoogleType] = useState<GoogleMapType>(GoogleMapType.Satellite);
+  const offline = useOfflineMap(mapbox, mapboxStyle);
+  const offlineOption = useMapbox ? offline.option : undefined;
+  const provider = useMapbox && mapbox
+    ? { ...mapbox, offlineOption, offlineRegions: offline.enabled ? offline.saved : undefined }
+    : "google";
+  const mapType = useMapbox ? offline.current.id : googleType;
+  function onMapTypeChange(type: MapType) {
+    if (useMapbox) setMapboxStyle(type as MapboxMapType);
+    else setGoogleType(type as GoogleMapType);
+  }
+  const options = useMapbox ? offline.options : googleMapTypes;
+  const providerSwitch = providers.length === 2 ? (
+    <View style={styles.providers} accessibilityRole="radiogroup" accessibilityLabel="Map provider">
+      {providers.map(({ id, label }) => {
+        const selected = useMapbox === (id === "mapbox");
+        return <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: selected }}
+          onPress={() => setUseMapbox(id === "mapbox")} style={[styles.provider, selected && styles.selected]}>
+          <Text style={[styles.body, selected && styles.buttonText]}>{label}</Text>
+        </Pressable>;
+      })}
+    </View>
+  ) : null;
 
   return (
     <SafeAreaProvider>
@@ -23,7 +62,19 @@ export default function App() {
               react-route-profile{" "}<Text style={styles.version}>{version}</Text>
             </Text>
             <Text style={styles.subtitle}>{tutorial.subtitle}</Text>
-            <MapPreview onPress={() => setMapOpen(true)} />
+            {providers.length ? (
+              <>
+                {providerSwitch ?? <Text style={styles.body}>{providers[0].label}</Text>}
+                <MapTypePicker fullscreen providerSwitch={providerSwitch} options={options}
+                  current={options.find(({ id }) => id === mapType)} offlineOption={offlineOption} select={onMapTypeChange} />
+                {useMapbox && <OfflineMap offline={offline} />}
+                <MapPreview onPress={() => setMapOpen(true)} />
+              </>
+            ) : (
+              <Text style={styles.subtitle}>
+                Set EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN in a Mapbox-enabled client or build with the Google Maps key for this platform.
+              </Text>
+            )}
           </View>
 
           <View style={styles.section}>
@@ -50,10 +101,18 @@ export default function App() {
               and profile. Pass userLocation to show the location marker and center button.
               This example starts at a sample location on route 01.
             </Text>
+            <Text style={styles.body}>
+              Use downloadMapboxOfflineRegion for one style or downloadMapboxOfflineRegions for several.
+              Track progress with onProgress. Pass the results of getDownloadedMapboxRegions(provider, area)
+              to provider.offlineRegions. Use excludedMapTypes to hide styles without removing downloads.
+            </Text>
           </View>
         </ScrollView>
         {mapOpen && (
-          <RouteMap routes={exampleRoutes} userLocation={sampleLocation} renderRoutePicker={(props) => <RoutePicker {...props} />}
+          <RouteMap provider={provider} providerSwitch={providerSwitch} mapType={mapType} showMapTypeControl onMapTypeChange={onMapTypeChange}
+            appearance={{ mapTypePickerFullscreen: true }}
+            routes={exampleRoutes} userLocation={sampleLocation}
+            renderRoutePicker={(props) => <RoutePicker {...props} />}
             onClose={() => setMapOpen(false)} style={styles.map} />
         )}
       </SafeAreaView>
@@ -104,6 +163,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18, paddingVertical: 8, borderRadius: 8, backgroundColor: "#84cc16" },
   buttonPressed: { opacity: 0.8 },
   buttonText: { color: "#0b1224", fontSize: 16, fontWeight: "700" },
+  providers: { flexDirection: "row", padding: 4, backgroundColor: "#1e293b", borderRadius: 12 },
+  provider: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 8 },
+  selected: { backgroundColor: "#84cc16" },
   preview: {
     width: "100%", alignItems: "center", justifyContent: "center",
     overflow: "hidden", borderRadius: 20, backgroundColor: "#141e33",

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ProfileCollapseButton } from "./ProfileCollapseButton";
 import {
   MdFullscreen,
   MdFullscreenExit,
@@ -27,18 +29,21 @@ export const RouteMapChartLayer = ({
   onToggleChartExpanded,
 }: RouteMapChartLayerProps) => {
   const { routeMap } = useI18n();
+  const [minimized, setMinimized] = useState(false);
+  const collapsed = minimized && !isChartExpanded;
 
   return (
     <div
       className={[
         styles.rrpChartLayer,
+        collapsed ? styles.rrpCollapsed : "",
         isChartExpanded ? styles.rrpChartLayerExpanded : "",
       ]
         .filter(Boolean)
         .join(" ")}
     >
       <div className={styles.rrpToolbar}>
-        <div className={styles.rrpToolbarSide} />
+        <div className={styles.rrpToolbarSide}>{collapsed && routeMap.profileTitle}</div>
         {isScrollableChartExpanded ? (
           <div className={styles.rrpScrollHint} aria-hidden="true">
             <MdKeyboardDoubleArrowLeft className={styles.rrpScrollHintIcon} />
@@ -46,8 +51,11 @@ export const RouteMapChartLayer = ({
             <span className={styles.rrpScrollHintText}>{routeMap.scrollToExplore}</span>
             <MdKeyboardDoubleArrowRight className={styles.rrpScrollHintIcon} />
           </div>
-        ) : (
+        ) : isChartExpanded ? (
           <div className={styles.rrpToolbarCenter} />
+        ) : (
+          <ProfileCollapseButton collapsed={collapsed} className={styles.rrpIconButton}
+            onToggle={() => setMinimized((value) => !value)} />
         )}
         <button
           type="button"
@@ -66,26 +74,28 @@ export const RouteMapChartLayer = ({
           )}
         </button>
       </div>
-      <div
-        className={[
-          styles.rrpChartBody,
-          isScrollableChartExpanded ? styles.rrpChartBodyScrollable : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      >
-        {isScrollableChartExpanded ? (
-          <div className={styles.rrpChartScrollViewport}>
-            <div className={styles.rrpChartScrollContent}>
-              <div className={styles.rrpChartCanvas}>
-                <ElevationChart route={route} prepared={prepared} />
+      {!collapsed && (
+        <div
+          className={[
+            styles.rrpChartBody,
+            isScrollableChartExpanded ? styles.rrpChartBodyScrollable : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {isScrollableChartExpanded ? (
+            <div className={styles.rrpChartScrollViewport}>
+              <div className={styles.rrpChartScrollContent}>
+                <div className={styles.rrpChartCanvas}>
+                  <ElevationChart route={route} prepared={prepared} />
+                </div>
               </div>
             </div>
-          </div>
-        ) : (
-          <ElevationChart route={route} prepared={prepared} />
-        )}
-      </div>
+          ) : (
+            <ElevationChart route={route} prepared={prepared} />
+          )}
+        </div>
+      )}
     </div>
   );
 };

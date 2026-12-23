@@ -1,5 +1,8 @@
 import type { ExpoConfig } from "expo/config";
 
+const token = process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN?.trim();
+if (token && !token.startsWith("pk.")) throw new Error("EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN must be a public Mapbox token.");
+
 const config: ExpoConfig = {
   name: "React Route Profile RN Example",
   owner: "martinus33",
@@ -20,11 +23,12 @@ const config: ExpoConfig = {
     },
   },
   plugins: [
+    "@rnmapbox/maps",
     [
       "react-native-maps",
       {
-        iosGoogleMapsApiKey: process.env.GOOGLE_MAPS_IOS_API_KEY || undefined,
-        androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_ANDROID_API_KEY || undefined,
+        iosGoogleMapsApiKey: process.env.GOOGLE_MAPS_IOS_API_KEY?.trim() || undefined,
+        androidGoogleMapsApiKey: process.env.GOOGLE_MAPS_ANDROID_API_KEY?.trim() || undefined,
       },
     ],
   ],

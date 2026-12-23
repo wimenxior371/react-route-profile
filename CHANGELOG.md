@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.6
+
+- Added a button beside profile fullscreen to collapse the chart to its header and restore it on web and native.
+- Added manual rotation, north reset and automatic heading based on the next 1.5 km of the route to both 3D styles.
+- Added **3D Outdoors** with hillshading and **3D Satellite Streets** as Mapbox presets on web, Expo web, iOS and Android.
+- Exported `downloadMapboxOfflineRegion` and `getMapboxOfflineRegionStatus` for native apps. Scripts and the example button share downloads and reuse saved regions.
+- Added optional Mapbox providers for web, Expo web and native. Existing Google Maps usage is unchanged.
+- Added `MapboxMapType`, `GoogleMapType`, and a switchable `mapType` with `showMapTypeControl` and `onMapTypeChange`.
+- Mapbox Outdoors uses a dark navy route by default. Override it with `theme.map.outdoorsRouteColor` on web and native.
+- Matched Mapbox waypoint pins and labels to Google Maps on each platform.
+- Made 3D Outdoors the Mapbox default, including offline. Use `excludedMapTypes` to hide styles per provider.
+- Kept Google Maps’ standard web style control by default. Use `showMapTypeControl` to opt into the layers picker.
+- Added a provider switch to the native example’s style picker.
+- Added a fullscreen native download manager, progress details, batch downloads and automatic selection among saved maps. Both 3D downloads include elevation tiles.
+- Added native Mapbox offline region settings and an example for downloading, selecting and removing a saved area.
+- Enabled Google Maps and Mapbox independently in the examples. The switch appears when both have credentials for the current platform.
+
 ## 1.0.5
 
 - Native maps open at the nearest route position when a location is available. Later GPS fixes leave the camera in place.

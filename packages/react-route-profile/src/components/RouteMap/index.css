@@ -8,3 +8,23 @@
   border-radius: 9999px; /* rounded-full */
   padding: 0.5rem; /* p-2 */
 }
+
+.rrpMapboxPin {
+  pointer-events: none;
+}
+
+.rrpMapboxPin > img {
+  display: block;
+  max-width: none;
+}
+
+/* Match the Google marker label box centered on the icon. */
+.rrpMapboxPin > div {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 100px;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font: normal 11px Roboto, Arial, sans-serif;
+}

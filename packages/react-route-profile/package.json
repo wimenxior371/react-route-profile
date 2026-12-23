@@ -1,6 +1,6 @@
 {
   "name": "react-route-profile",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": false,
   "type": "module",
   "packageManager": "bun@1.4.5",
@@ -55,7 +55,9 @@
     "react-native": ">=0.81",
     "react-native-maps": ">=1.26",
     "react-native-svg": ">=15",
-    "react-native-safe-area-context": ">=5"
+    "react-native-safe-area-context": ">=5",
+    "mapbox-gl": "^3.0.0",
+    "@rnmapbox/maps": "^10.3.19"
   },
   "scripts": {
     "build": "tsup",
@@ -79,7 +81,10 @@
     "react-native-svg": "15.16.0",
     "react-dom": "19.3.0",
     "react": "19.3.0",
-    "react-native-safe-area-context": "~5.11.1"
+    "react-native-safe-area-context": "~5.11.1",
+    "@rnmapbox/maps": "10.3.19",
+    "mapbox-gl": "3.37.1",
+    "@types/geojson": "^7946.0.16"
   },
   "dependencies": {
     "@googlemaps/react-wrapper": "^1.2.0",
@@ -125,6 +130,12 @@
       "optional": true
     },
     "react-native-safe-area-context": {
+      "optional": true
+    },
+    "mapbox-gl": {
+      "optional": true
+    },
+    "@rnmapbox/maps": {
       "optional": true
     }
   }

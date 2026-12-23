@@ -1,11 +1,14 @@
 import { Status, Wrapper } from "@googlemaps/react-wrapper";
 import { type CSSProperties, useMemo, useRef } from "react";
+import { useMapType } from "../../mapTypes";
+import { MapTypeControl } from "./MapTypeControl";
 import { useOrientation } from "../../hooks/useOrientation";
 import { I18nProvider, useI18n } from "../../i18n";
 import { theme as defaultTheme } from "../../theme";
 import { ThemeProvider } from "../../theme-provider";
 import Loader from "../Loader";
 import { prepareRoute } from "../../prepareRoute";
+import { MapboxCanvas } from "./MapboxCanvas";
 import { GoogleMapCanvas } from "./GoogleMapCanvas";
 import { useChartFullscreen } from "./hooks/useChartFullscreen";
 import { useRouteMapFullscreen } from "./hooks/useRouteMapFullscreen";
@@ -14,7 +17,7 @@ import { useViewport } from "./hooks/useViewport";
 import { HoverProvider } from "./HoverContext";
 import { RouteMapChartLayer } from "./RouteMapChartLayer";
 import styles from "./RouteMap.module.css";
-import type { RouteMapProps } from "./types";
+import type { Provider, RouteMapProps } from "./types";
 
 export type { RouteMapProps } from "./types";
 
@@ -30,37 +33,28 @@ const RenderLoader = ({
   </div>
 );
 
-export const RouteMap = ({
-  apiKey,
-  route,
-  height = "100dvh",
-  className,
-  style,
-  theme = defaultTheme,
-  lang = "en",
-}: RouteMapProps) => {
+export function RouteMap<P extends Provider = "google">({ lang, ...props }: RouteMapProps<P>) {
   return (
     <I18nProvider lang={lang}>
-      <RouteMapContent
-        apiKey={apiKey}
-        route={route}
-        height={height}
-        className={className}
-        style={style}
-        theme={theme}
-      />
+      <RouteMapContent {...props} />
     </I18nProvider>
   );
-};
+}
 
 const RouteMapContent = ({
-  apiKey,
+  apiKey = "",
+  provider = "google",
+  mapType,
+  excludedMapTypes,
+  showMapTypeControl,
+  onMapTypeChange,
   route,
   height = "100dvh",
   className,
   style,
   theme = defaultTheme,
 }: Omit<RouteMapProps, "lang">) => {
+  const types = useMapType(provider, { mapType, excludedMapTypes, showMapTypeControl, onMapTypeChange });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const isMapFullscreen = useRouteMapFullscreen(rootRef);
   const { isHorizontal } = useOrientation(isMapFullscreen);
@@ -82,7 +76,7 @@ const RouteMapContent = ({
     prepared.maxDistance >= 30000 &&
     prepared.waypoints.length > 10;
 
-  if (!apiKey) {
+  if (provider === "google" && !apiKey) {
     return (
       <ThemeProvider theme={responsiveTheme}>
         <RenderLoader message={routeMap.apiKeyMissing} height={height} />
@@ -91,7 +85,7 @@ const RouteMapContent = ({
   }
 
   const containerStyle: CSSProperties = {
-    height,
+    height: isMapFullscreen && provider !== "google" ? "100dvh" : height,
     width: "100%",
     ...style,
   };
@@ -100,21 +94,28 @@ const RouteMapContent = ({
     <ThemeProvider theme={responsiveTheme}>
       <HoverProvider>
         <div
-          ref={rootRef}
+          ref={rootRef} data-provider={provider === "google" ? "google" : "mapbox"}
           className={`${styles.rrpRoot} ${className ?? ""}`.trim()}
           style={containerStyle}
         >
-          <Wrapper
-            apiKey={apiKey}
-            render={(status) => (
-              <RenderLoader
-                message={status === Status.FAILURE ? routeMap.googleMapsFailure : undefined}
-                height={height}
-              />
-            )}
-          >
-            <GoogleMapCanvas route={route} lines={prepared.lines} height={height} isHorizontal={isHorizontal} />
-          </Wrapper>
+          {provider !== "google" ? (
+            <MapboxCanvas provider={provider} styleURL={types.styleURL} terrain={types.terrain} hideControls={isChartExpanded} route={route} prepared={prepared} height={isMapFullscreen ? "100%" : height}
+              isHorizontal={isHorizontal} />
+          ) : (
+            <Wrapper
+              apiKey={apiKey}
+              render={(status) => (
+                <RenderLoader
+                  message={status === Status.FAILURE ? routeMap.googleMapsFailure : undefined}
+                  height={height}
+                />
+              )}
+            >
+              <GoogleMapCanvas mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
+              onGoogleTypeChange={types.onGoogleTypeChange} route={route} lines={prepared.lines} height={height} isHorizontal={isHorizontal} />
+            </Wrapper>
+          )}
+          {types.control && !isChartExpanded && <MapTypeControl {...types.control} />}
           <RouteMapChartLayer
             route={route}
             prepared={prepared}

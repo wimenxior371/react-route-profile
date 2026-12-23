@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ProfileCollapseButton } from "../components/RouteMap/ProfileCollapseButton";
 import { MdFullscreen } from "react-icons/md";
 import { useI18n } from "../i18n";
 import type { PreparedRoute } from "../prepareRoute";
@@ -24,6 +25,8 @@ export const RouteMapChartLayer = ({
   onToggleChartExpanded: () => void;
 }) => {
   const messages = useI18n();
+  const [minimized, setMinimized] = useState(false);
+  const collapsed = minimized && !isChartExpanded;
   const { chart, colors, tooltip } = useTheme();
   const { hover, setHover } = useHover();
   const [tooltipHost, setTooltipHost] = useState<HTMLDivElement | null>(null);
@@ -46,7 +49,7 @@ export const RouteMapChartLayer = ({
     if (x >= scrollLeft && x < scrollLeft + clientWidth) return;
     viewport.scrollLeft = x - clientWidth / 2;
     programmaticScroll.current = viewport.scrollLeft;
-  }, [chart.margin.right, mapDistance, maxDistance, isChartExpanded]);
+  }, [chart.margin.right, mapDistance, maxDistance, isChartExpanded, collapsed]);
 
   function selectScrolledPoint(viewport: HTMLDivElement) {
     const offset = programmaticScroll.current;
@@ -62,9 +65,10 @@ export const RouteMapChartLayer = ({
   }
 
   return (
-    <div className={[styles.rrpChartLayer, isChartExpanded && styles.rrpChartLayerExpanded].filter(Boolean).join(" ")}>
+    <div className={[styles.rrpChartLayer, collapsed && styles.rrpCollapsed, isChartExpanded && styles.rrpChartLayerExpanded].filter(Boolean).join(" ")}>
       <div className={styles.rrpToolbar}>
         <div className={styles.rrpProfileDetails} style={{ color: tooltip.textColor }}>
+          {collapsed && !details && messages.routeMap.profileTitle}
           {details && (
             <>
               <div className={styles.rrpProfileMeasurements}>
@@ -81,6 +85,10 @@ export const RouteMapChartLayer = ({
             </>
           )}
         </div>
+        {!isChartExpanded && (
+          <ProfileCollapseButton collapsed={collapsed} className={styles.rrpIconButton}
+            onToggle={() => setMinimized((value) => !value)} />
+        )}
         {isChartExpanded ? (
           <RouteCloseButton label={messages.routeMap.minimizeRouteProfile} onClose={onToggleChartExpanded} />
         ) : (
@@ -93,21 +101,23 @@ export const RouteMapChartLayer = ({
       {scrollable && isChartExpanded && (
         <div className={styles.rrpScrollHint} aria-hidden="true">{messages.routeMap.scrollToExplore}</div>
       )}
-      <div ref={setTooltipHost} className={styles.rrpChartBody}>
-        {scrollable ? (
-          <>
-            <div ref={setFixedAxis} className={styles.rrpFixedAxis} style={{ width: chart.yAxisWidth }} aria-hidden="true" />
-            <div ref={scrollViewport} className={styles.rrpChartScrollViewport} tabIndex={0} role="region"
-              aria-label={messages.routeMap.scrollableRouteProfile} onScroll={(event) => selectScrolledPoint(event.currentTarget)}>
-              <div className={styles.rrpChartScrollContent} style={{ width: (1 + extraWidth) * 100 + "%" }}>
-                <ElevationChart route={route} prepared={prepared} point={point} compactDetails scrollable fixedAxis={fixedAxis} tooltipHost={tooltipHost} />
+      {!collapsed && (
+        <div ref={setTooltipHost} className={styles.rrpChartBody}>
+          {scrollable ? (
+            <>
+              <div ref={setFixedAxis} className={styles.rrpFixedAxis} style={{ width: chart.yAxisWidth }} aria-hidden="true" />
+              <div ref={scrollViewport} className={styles.rrpChartScrollViewport} tabIndex={0} role="region"
+                aria-label={messages.routeMap.scrollableRouteProfile} onScroll={(event) => selectScrolledPoint(event.currentTarget)}>
+                <div className={styles.rrpChartScrollContent} style={{ width: (1 + extraWidth) * 100 + "%" }}>
+                  <ElevationChart route={route} prepared={prepared} point={point} compactDetails scrollable fixedAxis={fixedAxis} tooltipHost={tooltipHost} />
+                </div>
               </div>
-            </div>
-          </>
-        ) : (
-          <ElevationChart route={route} prepared={prepared} point={point} compactDetails={portrait} tooltipHost={tooltipHost} />
-        )}
-      </div>
+            </>
+          ) : (
+            <ElevationChart route={route} prepared={prepared} point={point} compactDetails={portrait} tooltipHost={tooltipHost} />
+          )}
+        </div>
+      )}
     </div>
   );
 };

@@ -52,35 +52,64 @@ const WebUsage = () => (
     <section>
       <h3>Overview</h3>
       <p>
-        A minimal React component that renders a Google Maps view for a route
-        with an interactive elevation profile, using your
-        <code className={styles.inlineCode}>
-          Google Maps JavaScript API key
-        </code>
-        . Point it at your own route data and it will plot the geometry with the
-        markers.
+        Explore the same route and interactive elevation profile with Mapbox or Google Maps.
+        Only configured providers appear. With both keys, the example opens in Mapbox and you can switch under Map. Choose a basemap under Style. Theme changes the route and elevation profile colors.
+        Use the chevron beside the profile fullscreen button to hide or restore the chart.
       </p>
     </section>
 
     <section>
       <h3>Setup & usage</h3>
-      <p>Install the package and enable the Maps JavaScript API in Google Cloud.</p>
+      <p>Configure Mapbox, Google Maps or both in <code>example/.env.local</code>. Restart Vite after changing credentials.</p>
+      <h4>Mapbox</h4>
+      <p>Set <code>VITE_MAPBOX_ACCESS_TOKEN</code> to a public token restricted to your web origin. No Google Maps key is needed.</p>
+      <pre className={styles.codeBlock}><code>bun add react-route-profile mapbox-gl</code></pre>
+      <pre className={styles.codeBlock}><code>{tutorial.webMapbox}</code></pre>
+      <p>
+        Choose <strong>3D Satellite Streets</strong> (<code>MapboxMapType.SatelliteStreets3D</code>) or{" "}
+        <strong>3D Outdoors</strong> (<code>MapboxMapType.Outdoors3D</code>) to show the route on terrain.
+        Web maps load elevation online. Mapbox defaults to 3D Outdoors with hillshading.
+        Use the arrows to turn 30° left or right. Select <strong>N</strong> to restore north-up without changing zoom or tilt.
+        Toggle <strong>A</strong> to face the next 1.5 km as you explore the profile or click on the route.
+        A manual rotation or north reset turns automatic heading off.
+      </p>
+      <h4>Google Maps</h4>
+      <p>Enable the Maps JavaScript API and set <code>VITE_GOOGLE_MAPS_API_KEY</code>. No Mapbox token is needed.
+        Leave out <code>showMapTypeControl</code> for Google’s standard control, or pass it to use the layers picker.</p>
       <pre className={styles.codeBlock}><code>bun add react-route-profile</code></pre>
-      <div>
-        1. Set your Google Maps API key via the{" "}
-        <code className={styles.inlineCode}>apiKey</code> prop.
-      </div>
-      <pre className={styles.codeBlock}>
-        <code>
-          {`import { RouteMap } from "react-route-profile";
+      <pre className={styles.codeBlock}><code>{`import { GoogleMapType, RouteMap } from "react-route-profile";
 
 const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
 
-<RouteMap apiKey={apiKey} route={myRoute} lang="en" />`}
-        </code>
-      </pre>
+<RouteMap apiKey={apiKey} route={myRoute} mapType={GoogleMapType.Terrain} lang="en" />`}</code></pre>
+      <h4>Choose which styles to show</h4>
+      <p>
+        Use <code>excludedMapTypes</code> with the active provider’s enum. The Mapbox example above hides
+        Navigation and Dark. For Google Maps, any exclusions replace the standard bar with the filtered layers picker.
+        Set <code>{"showMapTypeControl={false}"}</code> to hide the picker entirely.
+      </p>
+      <pre className={styles.codeBlock}><code>{`<RouteMap apiKey={apiKey} route={myRoute}
+  excludedMapTypes={[GoogleMapType.Hybrid]} />`}</code></pre>
+      <p>
+        To offer only the two 3D styles, filter <code>mapboxMapTypes</code>. Use the same list for a separate
+        menu in your app. Pass <code>mapType</code> and <code>onMapTypeChange</code> together to keep both menus in sync.
+      </p>
+      <pre className={styles.codeBlock}><code>{`import { mapboxMapTypes } from "react-route-profile";
+
+const visible: MapboxMapType[] = [MapboxMapType.Outdoors3D, MapboxMapType.SatelliteStreets3D];
+const hidden = mapboxMapTypes.map(({ id }) => id).filter(id => !visible.includes(id));
+
+<RouteMap provider={provider} route={myRoute} showMapTypeControl excludedMapTypes={hidden} />`}</code></pre>
+      <p>
+        Web and Expo web load maps online. See <a className={styles.link} href="#usage-native">Native usage</a> to download
+        Mapbox styles for offline use on iOS and Android.
+      </p>
+      <h4>Shared route settings</h4>
+      <p>Use the Mapbox provider or the Google key from the setup above. Choose one of these props for the examples below.</p>
+      <pre className={styles.codeBlock}><code>{`const mapProps = { provider }; // Mapbox
+// const mapProps = { apiKey }; // Google Maps`}</code></pre>
       <div>
-        2. Route Configuration - Build a{" "}
+        Build a{" "}
         <code className={styles.inlineCode}>RouteConfig</code> with{" "}
         <code
           className={styles.inlineCode}
@@ -95,9 +124,9 @@ ${tutorial.routeConfig}`}
         </code>
       </pre>
       <div>
-        3. Precompute elevation once for your route using the CLI tool :
+        If your route already contains elevation data, skip this optional Google Elevation API step.
         <ul>
-          <li>Ensure Elevation API is enabled for this key</li>
+          <li>For the CLI, use a separate key with the Google Elevation API enabled.</li>
           <li>
             If you omit --out, the input file will be overwritten with
             elevationProfile
@@ -112,13 +141,13 @@ ${tutorial.routeConfig}`}
       </pre>
 
       <div>
-        4. Pass that <code className={styles.inlineCode}>RouteConfig</code> to{" "}
+        Pass that <code className={styles.inlineCode}>RouteConfig</code> to{" "}
         <code className={styles.inlineCode}>{`<RouteMap route=... />`}</code>.
       </div>
       <pre className={styles.codeBlock}>
         <code>
           {`<RouteMap
-  apiKey={apiKey}
+  {...mapProps}
   route={myRoute}
   height="100dvh"
   lang="en"
@@ -126,7 +155,7 @@ ${tutorial.routeConfig}`}
         </code>
       </pre>
       <div>
-        5. The <code className={styles.inlineCode}>geoJson</code> should be a
+        The <code className={styles.inlineCode}>geoJson</code> should be a
         FeatureCollection that includes your route geometry and optional point
         features ( first / last markers, etc.).
         <br />
@@ -149,7 +178,7 @@ ${tutorial.routeConfig}`}
       <pre className={styles.codeBlock}>
         <code>
           {`<RouteMap
-  apiKey={apiKey}
+  {...mapProps}
   route={myRoute}
   height="80vh"
   lang="en"
@@ -182,7 +211,7 @@ const myTheme: Theme = {
 };
 
 <RouteMap
-  apiKey={apiKey}
+  {...mapProps}
   route={myRoute}
   height="80vh"
   lang="en"
@@ -205,7 +234,7 @@ const myTheme: Theme = {
   Header
 </header>
 <div style={{ height: mapHeight }}>
-  <RouteMap apiKey={apiKey} route={myRoute} height={mapHeight} lang="en" />
+  <RouteMap {...mapProps} route={myRoute} height={mapHeight} lang="en" />
 </div>`}
         </code>
       </pre>
@@ -225,9 +254,34 @@ const myTheme: Theme = {
         </thead>
         <tbody>
           <tr>
-            <td>apiKey</td>
+            <td>provider?</td>
+            <td>"google" or MapboxProvider</td>
+            <td>Omit for Google Maps or pass a Mapbox provider. Supply credentials only for the selected provider.</td>
+          </tr>
+          <tr>
+            <td>mapType?</td>
+            <td>MapboxMapType or GoogleMapType</td>
+            <td>Choose a preset for the active provider. A Mapbox preset overrides provider.styleURL.</td>
+          </tr>
+          <tr>
+            <td>showMapTypeControl?</td>
+            <td>boolean</td>
+            <td>Google uses its standard bar by default. Pass true for the layers picker or false to hide the selector.</td>
+          </tr>
+          <tr>
+            <td>excludedMapTypes?</td>
+            <td>MapboxMapType[] or GoogleMapType[]</td>
+            <td>Hide presets for the active provider. If the selection is hidden, the first visible style is used. Hiding every style removes the picker.</td>
+          </tr>
+          <tr>
+            <td>onMapTypeChange?</td>
+            <td>Function</td>
+            <td>Receive the selected enum value. Update mapType here when controlling the picker.</td>
+          </tr>
+          <tr>
+            <td>apiKey?</td>
             <td>string</td>
-            <td>Required Google Maps JS API key.</td>
+            <td>Required for Google Maps only.</td>
           </tr>
           <tr>
             <td>route</td>
@@ -304,6 +358,7 @@ const myTheme: Theme = {
 );
 
 const nativeProps = [
+  ["provider?", '"google" | MapboxProvider', "Pass offlineRegions with the saved maps for this area to use offline mode."],
   ["route", "RouteConfig", "Render a single route."],
   ["routes", "readonly RouteConfig[]", "Render one selected route from a list. Use with renderRoutePicker."],
   ["renderRoutePicker", "(props: RoutePickerProps) => ReactNode", "Render the route choices in the map’s fullscreen picker."],
@@ -311,7 +366,11 @@ const nativeProps = [
   ["style?", "StyleProp<ViewStyle>", "Style overrides for the map container."],
   ["theme?", "PartialTheme", "Override map, marker, and profile styling."],
   ["lang?", '"de" | "en" | "sk"', "Language for the built-in labels."],
-  ["mapType?", "MapType", "Map layer, such as satellite (the default) or standard."],
+  ["mapType?", "MapboxMapType or GoogleMapType", "Choose a preset for the active provider."],
+  ["excludedMapTypes?", "MapboxMapType[] or GoogleMapType[]", "Hide styles in the active provider’s picker."],
+  ["providerSwitch?", "ReactNode", "Show your map provider switch above the native style list."],
+  ["showMapTypeControl?", "boolean", "Show the layers button."],
+  ["onMapTypeChange?", "Function", "Receive the selected map type."],
   ["userLocation?", "{ latitude: number; longitude: number } | null", "Show the user marker and a center button that resets route selection to the location or the closest point on the route."],
   ["allowFullscreen?", "boolean", "Set to false to keep the map embedded."],
   ["defaultFullscreen?", "boolean", "Set to false to start embedded with fullscreen available."],
@@ -323,14 +382,14 @@ const expoBuildPage = "https://expo.dev/accounts/martinus33/projects/react-route
 const devClientBuilds = [
   {
     title: "Android",
-    id: "012ab009-c660-4644-a0ec-533ff06274a4",
+    id: "fa65d2a6-778d-4c75-a4ac-d499c20ccaef",
     qr: androidQr,
     action: "Open Android install page",
     description: "Install the APK on a compatible Android phone, tablet, or emulator.",
   },
   {
     title: "iOS Simulator",
-    id: "06ff1a51-2cb1-4dca-af54-b10913c74b42",
+    id: "e9f744af-f2c2-4c9d-9e3c-64d2c58bdf50",
     qr: iosSimulatorQr,
     action: "Open iOS simulator build",
     description: "Open the build on your Mac and use Expo Orbit to install it on an iPhone or iPad simulator. This build runs only in the simulator.",
@@ -347,8 +406,8 @@ function NativeUsage() {
       <section>
         <h3>Expo development builds</h3>
         <p>
-          These QR codes are for local development. They install Expo development clients for running
-          the native example with Metro on an iOS Simulator or Android emulator.
+          Scan or click a code to open the Expo build page for your platform. Both development clients
+          include Mapbox and Google Maps and require Metro to run the example.
         </p>
         <div className={styles.devBuildGrid}>
           {devClientBuilds.map(({ title, id, qr, action, description }) => (
@@ -363,8 +422,8 @@ function NativeUsage() {
           ))}
         </div>
         <p>
-          Each code opens an Expo build page. To run the example after installing the client,
-          clone the repository, start Metro from the repo root, and connect the client to it.
+          After installing the client, clone the repository, start Metro from the repository root
+          and connect the client to it.
         </p>
         <pre className={styles.codeBlock}><code>{`bun install
 bun run example:native`}</code></pre>
@@ -384,6 +443,41 @@ bun run example:native`}</code></pre>
       </section>
       <section>
         <h3>API</h3>
+        <h4>Offline Mapbox regions</h4>
+        <p>
+          <code>{"downloadMapboxOfflineRegion(provider, region, { onProgress })"}</code> resolves to{" "}
+          <code>{"{ name, bytes, reused }"}</code> when the map is ready. The optional callback receives{" "}
+          <code>(percent, details)</code> with bytes, style, state and available resource counts.
+        </p>
+        <p>
+          <code>downloadMapboxOfflineRegions(provider, area, styles, options)</code> returns one result per distinct
+          preset, each with its <code>mapType</code>. The callback receives the overall percentage and the current
+          style’s <code>percentage</code>, <code>bytes</code>, zero-based <code>mapIndex</code> and <code>mapCount</code>.
+        </p>
+        <p>
+          <code>getDownloadedMapboxRegions(provider, area)</code> lists completed styles for the same bounds and zooms.
+          Check one style with <code>getMapboxOfflineRegionStatus(provider, region)</code>. Its state is{" "}
+          <code>missing</code>, <code>incomplete</code>, <code>downloading</code> or <code>complete</code>.
+          Both checks leave downloads unchanged.
+        </p>
+        <h4>MapboxOfflineRegion</h4>
+        <p>
+          Supply bounds and zoom levels. Each style is stored separately, including elevation for 3D styles.
+          Use <code>provider.offlineRegion</code> for one matching preset or pass completed maps as{" "}
+          <code>provider.offlineRegions</code> to limit the picker to saved styles.
+        </p>
+        <table className={styles.apiTable} aria-label="Mapbox offline region parameters">
+          <thead>
+            <tr><th>Field</th><th>Type</th><th>Description</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>bounds</td><td>object</td><td>West and east longitudes, south and north latitudes in degrees.
+              Use <code>{"{ west, south, east, north }"}</code> within Web Mercator without crossing the antimeridian.</td></tr>
+            <tr><td>minZoom</td><td>number</td><td>Lowest included zoom. Integer from 0 to maxZoom.</td></tr>
+            <tr><td>maxZoom</td><td>number</td><td>Highest included zoom. Integer from minZoom to 22.</td></tr>
+            <tr><td>mapType?</td><td>MapboxMapType</td><td>Defaults to MapboxMapType.Outdoors3D.</td></tr>
+          </tbody>
+        </table>
         <h4>RouteMap</h4>
         <table className={styles.apiTable}>
           <thead>
@@ -499,7 +593,12 @@ const SharedApi = () => (
           <tr>
             <td>map?</td>
             <td>{`{ strokeWeight?, markerSize?, markerLabelFontSize?, markerLabelFontWeight?, hoverMarkerScale? }`}</td>
-            <td>Map line/marker sizing.</td>
+            <td>Map line and marker sizing.</td>
+          </tr>
+          <tr>
+            <td>map?.outdoorsRouteColor?</td>
+            <td>string</td>
+            <td>Override the dark navy route line on Mapbox Outdoors only.</td>
           </tr>
           <tr>
             <td>chart?</td>

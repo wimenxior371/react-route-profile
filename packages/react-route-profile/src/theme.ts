@@ -19,6 +19,8 @@ export interface ThemeDots {
 }
 
 export interface ThemeMap {
+  /** Route line color on Mapbox Outdoors, including saved regions. */
+  outdoorsRouteColor?: string;
   strokeWeight: number;
   markerSize: number;
   markerLabelFontSize: number;

@@ -80,7 +80,7 @@ export const ElevationChart = ({ route, prepared }: ElevationChartProps) => {
             return;
           }
           const { lat, lng } = hoveredPoint;
-          setHover({ lat, lng, source: HoverStateChangeSource.Chart });
+          setHover({ lat, lng, distance: hoveredPoint.distance, source: HoverStateChangeSource.Chart });
         }}
         onMouseEnter={() => clearActiveIndex()}
       >

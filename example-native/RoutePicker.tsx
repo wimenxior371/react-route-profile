@@ -2,17 +2,23 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import type { RoutePickerProps } from "react-route-profile/native";
 
+export function PickerCloseButton({ onDismiss, label = "Cancel" }: { onDismiss: () => void; label?: string }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label}
+      onPress={onDismiss} style={styles.dismiss}>
+      <Svg width={24} height={24} viewBox="0 0 24 24">
+        <Path d="M6 6l12 12M18 6L6 18" stroke="#e2e8f0" strokeWidth={2} strokeLinecap="round" />
+      </Svg>
+    </Pressable>
+  );
+}
+
 export function RoutePicker({ routes, selectedRouteId, onSelectRoute, onDismiss }: RoutePickerProps) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>Choose a route</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cancel"
-          onPress={onDismiss} style={styles.dismiss}>
-          <Svg width={24} height={24} viewBox="0 0 24 24">
-            <Path d="M6 6l12 12M18 6L6 18" stroke="#e2e8f0" strokeWidth={2} strokeLinecap="round" />
-          </Svg>
-        </Pressable>
+        <PickerCloseButton onDismiss={onDismiss} />
       </View>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.routes}>
         {routes.map((route) => {

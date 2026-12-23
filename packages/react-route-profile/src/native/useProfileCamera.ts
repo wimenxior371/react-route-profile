@@ -5,9 +5,12 @@ import type { LatLng, Marker } from "react-native-maps";
 import type { createProfilePath } from "../profilePath";
 import { useRouteCamera } from "../useRouteCamera";
 
+export type MapHandle = Pick<MapView, "setCamera" | "getCamera">;
+export type MarkerHandle = Pick<ComponentRef<typeof Marker>, "setCoordinates">;
+
 export function useProfileCamera(
-  map: RefObject<MapView | null>,
-  marker: RefObject<ComponentRef<typeof Marker> | null>,
+  map: RefObject<MapHandle | null>,
+  marker: RefObject<MarkerHandle | null>,
   path: ReturnType<typeof createProfilePath>,
 ) {
   const reduceMotion = useRef(true);

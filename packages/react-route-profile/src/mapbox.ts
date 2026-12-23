@@ -1,0 +1,60 @@
+import type { FeatureCollection } from "geojson";
+import type { PreparedRoute } from "./prepareRoute";
+import type { RouteCoordinate } from "./profilePath";
+import { theme } from "./theme";
+
+export const outdoorsStyle = "outdoors-v12";
+export const terrain3D = {
+  id: "rrp-terrain-dem",
+  url: "mapbox://mapbox.mapbox-terrain-dem-v1",
+  tileSize: 512,
+  maxZoom: 14,
+  exaggeration: 1.5,
+  pitch: 55,
+} as const;
+
+export const outdoorsStyleURL = `mapbox://styles/mapbox/${outdoorsStyle}`;
+export const outdoorsHillshade = {
+  source: "rrp-hillshade-dem",
+  id: "rrp-hillshade",
+  strength: 0.85,
+  shadow: "#25364b",
+  highlight: "#fff7d6",
+  direction: 315,
+} as const;
+
+export function mapboxRouteColor(styleURL: string, color: string, outdoorsRouteColor?: string) {
+  if (styleURL !== outdoorsStyleURL) return color;
+  // Match the default profile header unless the app has chosen a route color.
+  return outdoorsRouteColor ?? (color === theme.colors.primaryMuted ? theme.tooltip.background : color);
+}
+
+export interface MapboxOptions {
+  type: "mapbox";
+  accessToken: string;
+  styleURL?: string;
+}
+
+export function publicToken(token: string) {
+  const value = token.trim();
+  return value.startsWith("pk.") && value.length > 3 ? value : undefined;
+}
+
+// Mapbox zoom uses a 512 px world at level zero. Google uses 256 px.
+export function mapboxZoom(zoom: number) {
+  return Math.max(0, zoom - 1);
+}
+
+export function position({ longitude, latitude }: RouteCoordinate): [number, number] {
+  return [longitude, latitude];
+}
+
+// Waypoints are rendered as interactive markers. Only send the track to GL.
+export function mapboxShape({ lines }: PreparedRoute): FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: lines.length ? [{
+      type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: lines },
+    }] : [],
+  };
+}

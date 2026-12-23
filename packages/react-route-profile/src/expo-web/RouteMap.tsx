@@ -1,5 +1,7 @@
 import { Status, Wrapper } from "@googlemaps/react-wrapper";
 import { type CSSProperties, useCallback, useEffect, type ComponentProps, type RefObject, useMemo, useRef, useState } from "react";
+import { useMapType } from "../mapTypes";
+import { MapTypeControl } from "../components/RouteMap/MapTypeControl";
 import { useOrientation } from "../hooks/useOrientation";
 import { I18nProvider, useI18n } from "../i18n";
 import { prepareRoute } from "../prepareRoute";
@@ -10,6 +12,8 @@ import type { RouteConfig } from "../types";
 import { useRouteCamera } from "../useRouteCamera";
 import Loader from "../components/Loader";
 import { findNearestPoint } from "../components/RouteMap/ElevationChart/utils";
+import { MapboxCanvas } from "../components/RouteMap/MapboxCanvas";
+import type { Provider } from "../components/RouteMap/types";
 import { GoogleMapCanvas } from "../components/RouteMap/GoogleMapCanvas";
 import { useChartFullscreen } from "../components/RouteMap/hooks/useChartFullscreen";
 import { useExpoWebFullscreen } from "./useExpoWebFullscreen";
@@ -35,7 +39,7 @@ const RenderLoader = ({
   </div>
 );
 
-export const RouteMap = (props: RouteMapProps) => {
+export const RouteMap = <P extends Provider = "google">(props: RouteMapProps<P>) => {
   const [routeId, setRouteId] = useState<string>();
   const route = props.route ?? props.routes?.find(({ id }) => id === routeId) ?? props.routes?.[0];
   if (!route) return null;
@@ -56,7 +60,12 @@ export const RouteMap = (props: RouteMapProps) => {
 };
 
 const RouteMapContent = ({
-  apiKey,
+  apiKey = "",
+  provider = "google",
+  mapType,
+  excludedMapTypes,
+  showMapTypeControl,
+  onMapTypeChange,
   activeRoute: route,
   routes,
   renderRoutePicker,
@@ -70,7 +79,9 @@ const RouteMapContent = ({
   theme = defaultTheme,
   colorScheme = "dark",
 }: RouteMapProps & { activeRoute: RouteConfig; setRouteId: (value: string) => void }) => {
+  const types = useMapType(provider, { mapType, excludedMapTypes, showMapTypeControl, onMapTypeChange });
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const centerRef = useRef<((location: RouteCoordinate) => void) | null>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const { isFullscreen, fallback, toggleFullscreen } = useExpoWebFullscreen(rootRef);
@@ -108,14 +119,15 @@ const RouteMapContent = ({
   function centerOnLocation() {
     if (!userLocation) return;
     const { latitude: lat, longitude: lng } = userLocation;
-    mapRef.current?.setCenter({ lat, lng });
+    if (provider === "google") mapRef.current?.setCenter({ lat, lng });
+    else centerRef.current?.(userLocation);
     const point = findNearestPoint(prepared.points, [lat, lng]);
     if (point) {
       setHover({ lat: point.lat, lng: point.lng, distance: point.distance, source: HoverStateChangeSource.Map });
     }
   }
 
-  if (!apiKey) {
+  if (provider === "google" && !apiKey) {
     return (
       <ThemeProvider theme={responsiveTheme}>
         <RenderLoader message={routeMap.apiKeyMissing} height={height} />
@@ -132,16 +144,22 @@ const RouteMapContent = ({
 
   return (
     <ThemeProvider theme={responsiveTheme}>
-      <div ref={rootRef} data-color-scheme={colorScheme} className={[styles.rrpRoot, fallback && styles.rrpRootFullscreen, className].filter(Boolean).join(" ")}
+      <div ref={rootRef} data-provider={provider === "google" ? "google" : "mapbox"} data-color-scheme={colorScheme} className={[styles.rrpRoot, fallback && styles.rrpRootFullscreen, className].filter(Boolean).join(" ")}
         style={containerStyle}>
-        <Wrapper apiKey={apiKey} render={(status) => (
-          <RenderLoader message={status === Status.FAILURE ? routeMap.googleMapsFailure : undefined} height={mapHeight} />
-        )}>
-          <ExpoWebMapCanvas route={route} lines={prepared.lines} height={mapHeight} isHorizontal={isHorizontal}
-            mapRef={mapRef} userLocation={userLocation} maxDistance={prepared.maxDistance} builtInControls={isHorizontal} fullscreenControl={false} />
-        </Wrapper>
+        {provider !== "google" ? (
+          <MapboxCanvas provider={provider} styleURL={types.styleURL} terrain={types.terrain} hideControls={isChartExpanded} route={route} prepared={prepared} height={mapHeight}
+            isHorizontal={isHorizontal} userLocation={userLocation} centerRef={centerRef} />
+        ) : (
+          <Wrapper apiKey={apiKey} render={(status) => (
+            <RenderLoader message={status === Status.FAILURE ? routeMap.googleMapsFailure : undefined} height={mapHeight} />
+          )}>
+            <ExpoWebMapCanvas mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
+              onGoogleTypeChange={types.onGoogleTypeChange} route={route} lines={prepared.lines} height={mapHeight} isHorizontal={isHorizontal}
+              mapRef={mapRef} userLocation={userLocation} maxDistance={prepared.maxDistance} builtInControls={isHorizontal} fullscreenControl={false} />
+          </Wrapper>
+        )}
         {!isChartExpanded && (
-          <RouteMapControls routeName={route.name}
+          <RouteMapControls mapTypeControl={types.control && <MapTypeControl {...types.control} inline />} routeName={route.name}
             picker={portrait && routes && routes.length > 1 ? {
               routes, selectedRouteId: route.id, onSelectRoute: selectRoute,
               onDismiss: () => setPickerOpen(false), render: renderRoutePicker,

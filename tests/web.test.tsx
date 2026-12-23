@@ -17,6 +17,8 @@ const removeListener = mock();
 const resizeMap = mock();
 let applyFeatureStyle: (feature: object) => { icon: { url: string; zIndex: number }; label: { text: string } };
 let mouseMove: (event: object) => void;
+let googleMapTypeChanged: (event: object) => void;
+const getMapTypeId = mock(() => "roadmap");
 
 mock.module("@googlemaps/react-wrapper", () => ({
   Status: { FAILURE: "failure" },
@@ -35,8 +37,10 @@ class MapStub {
   setOptions = setCamera;
   setCenter = setCenter;
   setZoom = setZoom;
-  addListener(_event: string, callback: typeof mouseMove) {
-    mouseMove = callback;
+  getMapTypeId = getMapTypeId;
+  addListener(event: string, callback: typeof mouseMove) {
+    if (event === "maptypeid_changed") googleMapTypeChanged = callback;
+    else mouseMove = callback;
     return { remove: removeListener };
   }
 }
@@ -57,7 +61,7 @@ const google = { maps: {
   Marker: MarkerStub,
   Size: class {},
 } };
-const { RouteMap, useMapHeader, ThemeProvider, useTheme } = await import("../packages/react-route-profile/src/index");
+const { RouteMap, MapboxMapType, GoogleMapType, useMapHeader, ThemeProvider, useTheme, theme } = await import("../packages/react-route-profile/src/index");
 const { RouteMap: ExpoWebRouteMap } = await import("../packages/react-route-profile/src/expo-web");
 const { I18nProvider, useI18n } = await import("../packages/react-route-profile/src/i18n");
 const { HoverProvider, useHover, HoverStateChangeSource } = await import("../packages/react-route-profile/src/components/RouteMap/HoverContext");
@@ -153,7 +157,13 @@ test("expands the profile and restores scrolling when Escape is pressed", async 
   };
   Object.assign(window, { innerWidth: 390, innerHeight: 820 });
   await view.render(<RouteMap route={longRoute} apiKey="test" />);
-  const toggle = view.container.querySelector("button")!;
+  const toggle = view.container.querySelector<HTMLButtonElement>('[title="Expand route profile"]')!;
+  const collapse = toggle.previousElementSibling as HTMLButtonElement;
+  expect(collapse.title).toBe("Collapse route profile");
+  await act(async () => collapse.click());
+  expect(collapse.getAttribute("aria-expanded")).toBe("false");
+  expect(collapse.title).toBe("Restore route profile");
+  expect(view.container.querySelector(".recharts-line-curve")).toBeNull();
   expect(toggle.title).toBe("Expand route profile");
   await act(async () => toggle.click());
   expect(toggle.title).toBe("Minimize route profile");
@@ -164,6 +174,10 @@ test("expands the profile and restores scrolling when Escape is pressed", async 
   await act(async () => { window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" })); });
   expect(toggle.title).toBe("Expand route profile");
   expect(document.body.style.overflow).toBe("");
+  const restore = view.container.querySelector<HTMLButtonElement>('[title="Restore route profile"]')!;
+  await act(async () => restore.click());
+  expect(restore.getAttribute("aria-expanded")).toBe("true");
+  expect(view.container.querySelector(".recharts-line-curve")).toBeTruthy();
 });
 
 test("keeps the existing web map controls and tooltip on portrait screens", async () => {
@@ -284,6 +298,11 @@ test("reports Expo web profile fullscreen and resets it when closed or unmounted
   const onProfileFullscreenChange = mock();
   await view.render(<ExpoWebRouteMap route={route} apiKey="test" onProfileFullscreenChange={onProfileFullscreenChange} />);
   const expand = () => view.container.querySelector<HTMLButtonElement>('[title="Expand route profile"]')!;
+  const collapse = expand().previousElementSibling as HTMLButtonElement;
+  expect(collapse.title).toBe("Collapse route profile");
+  await act(async () => collapse.click());
+  expect(collapse.title).toBe("Restore route profile");
+  expect(onProfileFullscreenChange).not.toHaveBeenCalled();
   await act(async () => expand().click());
   const close = view.container.querySelector<HTMLButtonElement>('[aria-label="Minimize route profile"]')!;
   expect(close.querySelector("path")?.getAttribute("d")).toBe("M6 6l12 12M18 6L6 18");
@@ -291,6 +310,10 @@ test("reports Expo web profile fullscreen and resets it when closed or unmounted
 
   await act(async () => close.click());
   expect(onProfileFullscreenChange.mock.calls).toEqual([[true], [false]]);
+  const restore = expand().previousElementSibling as HTMLButtonElement;
+  expect(restore.title).toBe("Restore route profile");
+  await act(async () => restore.click());
+  expect(restore.title).toBe("Collapse route profile");
   await act(async () => expand().click());
   await view.render(null);
   expect(onProfileFullscreenChange.mock.calls).toEqual([[true], [false], [true], [false]]);
@@ -379,4 +402,271 @@ test("renders waypoint labels and guides to a sample selected by distance", asyn
   expect(view.container.textContent).toBe("2200");
   await act(async () => view.container.querySelector("button")!.click());
   expect(view.container.textContent).toBe("None");
+});
+
+test("both web entries let the user switch Google presets or report a controlled change", async () => {
+  for (const Map of [RouteMap, ExpoWebRouteMap]) {
+    const onChange = mock();
+    await view.render(<Map route={route} apiKey="test" showMapTypeControl onMapTypeChange={onChange} />);
+    const select = view.container.querySelector("select")!;
+    expect(select.options.length).toBe(4);
+    expect(select.value).toBe(GoogleMapType.Satellite);
+    await act(async () => {
+      select.value = GoogleMapType.Hybrid;
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith(GoogleMapType.Hybrid);
+    expect(setCamera).toHaveBeenCalledWith(expect.objectContaining({ mapTypeId: "hybrid" }));
+    await view.render(<Map route={route} apiKey="test" mapType={GoogleMapType.Terrain} showMapTypeControl />);
+    expect(select.value).toBe("terrain");
+    await view.render(<Map route={route} apiKey="test" showMapTypeControl
+      excludedMapTypes={[GoogleMapType.Hybrid, GoogleMapType.Satellite]} />);
+    expect([...select.options].map((item) => item.value)).toEqual(["roadmap", "terrain"]);
+    expect(select.value).toBe("roadmap");
+    await view.render(null);
+  }
+});
+
+test("Google uses its original bar by default and supports replacing or hiding it", async () => {
+  const onMapTypeChange = mock();
+  await view.render(<RouteMap route={route} apiKey="google" onMapTypeChange={onMapTypeChange} />);
+  expect(view.container.querySelector("select")).toBeNull();
+  expect(setCamera).toHaveBeenCalledWith(expect.objectContaining({ mapTypeControl: true, fullscreenControl: true }));
+  await act(async () => googleMapTypeChanged({}));
+  expect(onMapTypeChange).toHaveBeenCalledWith(GoogleMapType.Roadmap);
+  await view.render(<RouteMap route={route} apiKey="google" showMapTypeControl />);
+  expect(view.container.querySelector("select")?.value).toBe("roadmap");
+  expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({ mapTypeControl: false, fullscreenControl: true }));
+  await view.render(<RouteMap route={route} apiKey="google" showMapTypeControl={false} />);
+  expect(view.container.querySelector("select")).toBeNull();
+  expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({ mapTypeControl: false, fullscreenControl: true }));
+});
+
+test("controls Google map types on both web entries without replacing the route", async () => {
+  for (const Map of [RouteMap, ExpoWebRouteMap]) {
+    await view.render(<Map route={route} apiKey="google" mapType="roadmap" />);
+    expect(setCamera).toHaveBeenCalledWith(expect.objectContaining({ mapTypeId: "roadmap", mapTypeControl: true }));
+    const count = addGeoJson.mock.calls.length;
+    for (const type of ["hybrid", "terrain", "satellite"] as const) {
+      await view.render(<Map route={route} apiKey="google" mapType={type} />);
+      expect(setCamera).toHaveBeenCalledWith(expect.objectContaining({ mapTypeId: type, mapTypeControl: true }));
+    }
+    expect(addGeoJson.mock.calls.length).toBe(count);
+    await view.render(null);
+    setCamera.mockClear();
+  }
+});
+
+test("Mapbox validates public tokens, renders route geometry, and releases the map when switching back", async () => {
+  const remove = mock();
+  const setData = mock();
+  const addLayer = mock();
+  const trackColor = () => addLayer.mock.calls.filter(([layer]) => layer.id === "track").at(-1)?.[0].paint["line-color"];
+  const addSource = mock();
+  const jumpTo = mock();
+  const options = mock();
+  const fitBounds = mock();
+  const setStyle = mock();
+  const setTerrain = mock();
+  const setPitch = mock();
+  let bearing = 0;
+  const rotateTo = mock((heading: number) => {
+    bearing = heading;
+    listeners.get("rotate")?.({});
+  });
+  const removeSource = mock();
+  const listeners = new Map<string, (event: unknown) => void>();
+  class MapboxStub {
+    constructor(input: unknown) { options(input); }
+    addSource = addSource;
+    addLayer = addLayer;
+    addControl() {}
+    getSource() { return { setData }; }
+    getStyle() { return { layers: [{ id: "labels", type: "symbol" }] }; }
+    removeSource = removeSource;
+    setTerrain = setTerrain;
+    setPitch = setPitch;
+    rotateTo = rotateTo;
+    setBearing = (heading: number) => {
+      bearing = heading;
+      listeners.get("rotate")?.({});
+    };
+    getBearing() { return bearing; }
+    removeLayer() {}
+    remove = remove;
+    jumpTo = jumpTo;
+    getContainer() { return { clientWidth: 390, clientHeight: 700 }; }
+    fitBounds = fitBounds;
+    setCenter = setCenter;
+    resize() {}
+    isStyleLoaded() { return false; }
+    on(name: string, callback: (e: unknown) => void) { listeners.set(name, callback); }
+    off(name: string) { listeners.delete(name); }
+    setStyle = setStyle;
+  }
+  const pins = new Set<HTMLElement>();
+  class MarkerStub {
+    constructor(private options: { element: HTMLElement; anchor: string }) {}
+    setLngLat(coordinate: number[]) {
+      this.options.element.dataset.coordinate = coordinate.join(",");
+      return this;
+    }
+    addTo() { pins.add(this.options.element); return this; }
+    remove() { pins.delete(this.options.element); }
+  }
+  const load = mock(async () => ({ default: { Map: MapboxStub, Marker: MarkerStub, FullscreenControl: class {} } }));
+  const provider = { type: "mapbox" as const, accessToken: "pk.example", load };
+  await view.render(<RouteMap route={route} provider={{ ...provider, accessToken: "sk.invalid" }} />);
+  expect(view.container.textContent).toContain("public access token");
+  expect(load).not.toHaveBeenCalled();
+
+  await view.render(<RouteMap route={route} provider={provider} mapType={MapboxMapType.SatelliteStreets} showMapTypeControl />);
+  const picker = view.container.querySelector("select")!;
+  expect(picker.value).toBe(MapboxMapType.SatelliteStreets);
+  expect([...picker.options].slice(0, 2).map((item) => item.textContent)).toEqual(["3D Outdoors", "3D Satellite Streets"]);
+  expect(options).toHaveBeenCalledWith(expect.objectContaining({
+    center: [21, 49], zoom: 13, accessToken: "pk.example",
+  }));
+  expect(addGeoJson).not.toHaveBeenCalled();
+  expect(addSource).not.toHaveBeenCalled();
+  await act(async () => listeners.get("style.load")!({}));
+  expect(trackColor()).toBe("rgba(14, 165, 233, 0.7)");
+  const data = addSource.mock.calls[0][1].data;
+  expect(data.features[0].geometry.type).toBe("MultiLineString");
+  expect(data.features).toHaveLength(1);
+  expect([...pins].map((pin) => pin.dataset.coordinate)).toEqual(["20,48", "21,49", "22,50"]);
+  expect([...pins].map((pin) => pin.querySelector(".rrpMarkerLabel")?.textContent)).toEqual(["Start", "Ridge", "Finish"]);
+  const icons = [...pins].map((pin) => pin.querySelector("img")?.src);
+  expect(new Set(icons).size).toBe(3);
+  expect(JSON.stringify(data)).not.toContain("elevationProfile");
+  expect(addLayer.mock.calls.map(([layer]) => layer.id)).toEqual(["track", "location", "cursor"]);
+  await act(async () => listeners.get("mousemove")!({ lngLat: { lng: 22, lat: 50 } }));
+  expect(setData).toHaveBeenCalledWith({ type: "Point", coordinates: [22, 50] });
+
+  await view.render(<RouteMap route={{ ...route, id: "second", center: { lat: 48, lng: 20 } }} provider={provider} mapType={MapboxMapType.SatelliteStreets} />);
+  expect(jumpTo).toHaveBeenLastCalledWith({ center: [20, 48], zoom: 13 });
+  await view.render(<RouteMap route={route} provider={{ ...provider, fitRoute: true }} mapType={MapboxMapType.SatelliteStreets} />);
+  expect(fitBounds).toHaveBeenCalledWith([20, 48, 22, 50], expect.objectContaining({ maxZoom: 13 }));
+  expect(load).toHaveBeenCalledTimes(1);
+  const rotate = async (label: string) => act(async () => {
+    view.container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click();
+  });
+  const compass = () => view.container.querySelector<SVGElement>('button[aria-label="Reset north up"] svg');
+  expect(compass()).toBeNull();
+  expect(setTerrain).not.toHaveBeenCalled();
+  const fitProvider = { ...provider, fitRoute: true };
+  await view.render(<RouteMap route={route} provider={fitProvider} mapType={MapboxMapType.SatelliteStreets3D} showMapTypeControl />);
+  expect(view.container.querySelector("select")?.selectedOptions[0].textContent).toBe("3D Satellite Streets");
+  expect(setStyle).not.toHaveBeenCalled();
+  expect(addSource).toHaveBeenCalledWith("rrp-terrain-dem", {
+    type: "raster-dem", url: "mapbox://mapbox.mapbox-terrain-dem-v1", tileSize: 512, maxzoom: 14,
+  });
+  expect(setTerrain).toHaveBeenLastCalledWith({ source: "rrp-terrain-dem", exaggeration: 1.5 });
+  expect(setPitch).toHaveBeenLastCalledWith(55);
+  expect(addLayer.mock.calls.some(([layer]) => layer.type === "hillshade")).toBe(false);
+  const auto = () => view.container.querySelector<HTMLButtonElement>('[aria-label="Automatic route heading"]')!;
+  expect(auto().getAttribute("aria-pressed")).toBe("false");
+  const sources = addSource.mock.calls.length;
+  await rotate("Automatic route heading");
+  expect(auto().getAttribute("aria-pressed")).toBe("true");
+  expect(bearing).toBeGreaterThan(25);
+  expect(bearing).toBeLessThan(40);
+  expect(listeners.has("mousemove")).toBe(false);
+  const firstHeading = bearing;
+  await act(async () => listeners.get("click")!({ lngLat: { lng: 20, lat: 48 } }));
+  expect(bearing).not.toBe(firstHeading);
+  expect(addSource).toHaveBeenCalledTimes(sources);
+  await rotate("Reset north up");
+  expect(auto().getAttribute("aria-pressed")).toBe("false");
+  expect(listeners.has("mousemove")).toBe(true);
+  await rotate("Rotate left");
+  expect(rotateTo).toHaveBeenLastCalledWith(330, { duration: 200 });
+  bearing = -15;
+  await act(async () => listeners.get("rotate")!({}));
+  expect(compass()?.style.transform).toBe("rotate(15deg)");
+  await rotate("Rotate right");
+  expect(bearing).toBe(15);
+  await rotate("Reset north up");
+  expect(bearing).toBe(0);
+  expect(setPitch).toHaveBeenCalledTimes(1);
+  await view.render(<RouteMap route={route} provider={fitProvider} mapType={MapboxMapType.SatelliteStreets} />);
+  expect(setTerrain).toHaveBeenLastCalledWith(null);
+  expect(removeSource).toHaveBeenCalledWith("rrp-terrain-dem");
+  expect(compass()).toBeNull();
+  expect(listeners.has("rotate")).toBe(false);
+  expect(jumpTo).toHaveBeenLastCalledWith({ bearing: 0, pitch: 0 });
+  expect(setStyle).not.toHaveBeenCalled();
+  const styleURL = "mapbox://styles/mapbox/outdoors-v12";
+  const fitted = { ...provider, fitRoute: true, styleURL: "mapbox://styles/custom/test" };
+  await view.render(<RouteMap route={route} provider={fitted} mapType={MapboxMapType.Outdoors} showMapTypeControl />);
+  expect(setStyle).toHaveBeenCalledWith(styleURL, expect.objectContaining({ diff: false }));
+  expect(view.container.querySelector("select")?.options.length).toBe(14);
+  expect(view.container.querySelector("select")?.value).toBe(MapboxMapType.Outdoors);
+  await act(async () => listeners.get("style.load")!({}));
+  expect(addSource.mock.calls.filter(([id]) => id === "route").length).toBeGreaterThan(1);
+  expect(fitBounds).toHaveBeenCalledTimes(1);
+  expect(trackColor()).toBe(theme.tooltip.background);
+  await view.render(<RouteMap route={route} provider={fitted} mapType={MapboxMapType.Outdoors3D} showMapTypeControl />);
+  expect(view.container.querySelector("select")?.selectedOptions[0].textContent).toBe("3D Outdoors");
+  expect(compass()).toBeTruthy();
+  await rotate("Automatic route heading");
+  await act(async () => listeners.get("rotate")!({ originalEvent: {} }));
+  expect(auto().getAttribute("aria-pressed")).toBe("false");
+  expect(setStyle).toHaveBeenCalledTimes(1);
+  expect(setPitch).toHaveBeenLastCalledWith(55);
+  expect(setTerrain).toHaveBeenLastCalledWith({ source: "rrp-terrain-dem", exaggeration: 1.5 });
+  expect(trackColor()).toBe(theme.tooltip.background);
+  expect(addLayer).toHaveBeenCalledWith(expect.objectContaining({
+    type: "hillshade", source: "rrp-hillshade-dem",
+    paint: expect.objectContaining({ "hillshade-exaggeration": 0.85, "hillshade-illumination-direction": 315 }),
+  }), "labels");
+  const outdoorsTheme = { map: { outdoorsRouteColor: "#7c3aed" } };
+  await view.render(<RouteMap route={route} provider={fitted} mapType={MapboxMapType.Outdoors} theme={outdoorsTheme} />);
+  expect(trackColor()).toBe("#7c3aed");
+  expect(setTerrain).toHaveBeenLastCalledWith(null);
+  expect(jumpTo).toHaveBeenLastCalledWith({ bearing: 0, pitch: 0 });
+  expect(removeSource).toHaveBeenCalledWith("rrp-hillshade-dem");
+  expect(pins.size).toBe(3);
+  expect(remove).not.toHaveBeenCalled();
+  expect(load).toHaveBeenCalledTimes(1);
+  await view.render(<RouteMap route={route} provider={fitted} theme={outdoorsTheme} />);
+  expect(setStyle).toHaveBeenLastCalledWith(fitted.styleURL, expect.anything());
+  await act(async () => listeners.get("style.load")!({}));
+  expect(trackColor()).toBe("rgba(14, 165, 233, 0.7)");
+  await act(async () => listeners.get("error")!({ error: new Error("style failed") }));
+  expect(view.container.textContent).toContain("Could not load Mapbox");
+  await view.render(<RouteMap route={route} apiKey="google" />);
+  expect(remove).toHaveBeenCalledTimes(1);
+  expect(pins.size).toBe(0);
+  expect(addGeoJson).toHaveBeenCalledWith(route.geoJson);
+  for (const [index, name] of ["Start", "Ridge", "Finish"].entries()) {
+    const google = applyFeatureStyle({ getProperty: (key: string) =>
+      ({ name, first: index === 0, last: index === 2 })[key] });
+    expect(icons[index]).toBe(google.icon.url);
+  }
+
+  window.innerWidth = 390;
+  window.innerHeight = 820;
+  await view.render(<ExpoWebRouteMap route={route} provider={provider} showMapTypeControl excludedMapTypes={[MapboxMapType.Streets]}
+    userLocation={{ latitude: 48, longitude: 20 }} />);
+  expect(options).toHaveBeenLastCalledWith(expect.objectContaining({ style: styleURL }));
+  expect(view.container.querySelector("select")?.value).toBe(MapboxMapType.Outdoors3D);
+  expect(view.container.querySelector("option[value=streets]")).toBeNull();
+  await act(async () => listeners.get("style.load")!({}));
+  expect(setData).toHaveBeenCalledWith({ type: "Point", coordinates: [20, 48] });
+  expect(trackColor()).toBe(theme.tooltip.background);
+  await view.render(<ExpoWebRouteMap route={route} provider={provider} mapType={MapboxMapType.Outdoors}
+    theme={outdoorsTheme} userLocation={{ latitude: 48, longitude: 20 }} />);
+  expect(trackColor()).toBe("#7c3aed");
+  const center = view.container.querySelector("button[aria-label*='location']");
+  expect(center).toBeTruthy();
+  await act(async () => center!.click());
+  expect(setCenter).toHaveBeenCalledWith([20, 48]);
+});
+
+test("handles a failed Mapbox SDK import", async () => {
+  await view.render(<RouteMap route={route} provider={{
+    type: "mapbox", accessToken: "pk.example", load: async () => { throw new Error("offline"); },
+  }} />);
+  expect(view.container.textContent).toContain("Could not load Mapbox");
 });

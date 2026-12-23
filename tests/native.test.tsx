@@ -57,6 +57,8 @@ let mountedCamera: MapProps["initialCamera"];
 let closeModal: () => void;
 
 mock.module("react-native", () => ({
+  Alert: { alert: mock() },
+  Switch: () => null,
   AccessibilityInfo: {
     isReduceMotionEnabled: async () => reduceMotion,
     addEventListener: () => ({ remove() {} }),
@@ -93,7 +95,7 @@ mock.module("react-native", () => ({
     statusBarTranslucent: boolean; navigationBarTranslucent: boolean;
   }) {
     closeModal = onRequestClose;
-    useLayoutEffect(() => { if (visible) onShow(); }, [visible]);
+    useLayoutEffect(() => { if (visible) onShow?.(); }, [visible]);
     return visible ? (
       <div role="dialog" data-presentation={presentationStyle} data-orientations={supportedOrientations.join(",")}
         data-under-status-bar={statusBarTranslucent} data-under-navigation-bar={navigationBarTranslucent}>{children}</div>
@@ -141,7 +143,13 @@ mock.module("react-native-svg", () => ({
   G({ children }: NativeProps) { return <g>{children}</g>; },
 }));
 
-const { RouteMap, theme, SurfaceType } = await import("../packages/react-route-profile/src/native");
+const nativeProfile = await import("../packages/react-route-profile/src/native");
+const {
+  RouteMap, theme, SurfaceType, GoogleMapType, MapboxMapType, mapboxOfflinePackOptions,
+  downloadMapboxOfflineRegion, downloadMapboxOfflineRegions, getDownloadedMapboxRegions, getMapboxOfflineRegionStatus,
+} = nativeProfile;
+mock.module("react-route-profile/native", () => nativeProfile);
+const { estimatedSize, useOfflineMap, offlineRegion: savedRegion } = await import("../example-native/OfflineMap");
 let view: ReturnType<typeof mount>;
 
 beforeEach(() => {
@@ -184,6 +192,24 @@ test("uses Google Maps, the shared route and textures, and the orientation-speci
   await view.render(<RouteMap route={route} defaultFullscreen={false} mapType="terrain" />);
   expect(camera.mapType).toBe("terrain");
   expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 49, longitude: 21 }, zoom: 14 });
+});
+
+test("native Google map picker maps Roadmap to standard and allows a route without a basemap", async () => {
+  const onChange = mock();
+  await view.render(<RouteMap route={route} showMapTypeControl onMapTypeChange={onChange} />);
+  const tap = async (label: string) => act(async () => {
+    view.container.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!.click();
+  });
+  await tap("Map style");
+  expect(view.container.querySelector("[role='dialog'] [role='dialog']")?.getAttribute("data-presentation")).toBe("overFullScreen");
+  await tap("Roadmap");
+  expect(camera.mapType).toBe("standard");
+  expect(onChange).toHaveBeenCalledWith(GoogleMapType.Roadmap);
+  await tap("Map style");
+  await tap("None (route only)");
+  expect(camera.mapType).toBe("none");
+  expect(view.container.querySelector("[data-polyline]")).toBeTruthy();
+  expect(setCamera).not.toHaveBeenCalled();
 });
 
 test("recenter uses the latest host location and restores the nearest route point", async () => {
@@ -352,6 +378,22 @@ test("synchronizes chart gestures, map taps, and accessible chart actions", asyn
   expect(active()).toBe("49");
   expect(controls.accessibilityValue?.now).toBe(points[1].distance);
   expect(setCamera).not.toHaveBeenCalled();
+});
+
+test("automatic heading looks 1.5 km along the path and keeps the final approach", () => {
+  const degree = 1 / 111195;
+  const start = { latitude: 0, longitude: 0 };
+  const corner = { latitude: 0, longitude: 750 * degree };
+  const end = { latitude: 3000 * degree, longitude: 750 * degree };
+  const path = createProfilePath([[start, corner, end]])!;
+  expect(path.headingAhead()).toBeCloseTo(45, 3);
+  expect(path.headingAhead(path.nearest(corner, 0.2).distance)).toBeCloseTo(0);
+  expect(path.headingAhead(path.nearest(end, 1).distance)).toBeCloseTo(0);
+  const loop = createProfilePath([[start, corner, start]])!;
+  expect(loop.headingAhead()).toBeCloseTo(90);
+  expect(loop.headingAhead(loop.nearest(start, 1).distance)).toBeCloseTo(270);
+  const acrossDateLine = createProfilePath([[{ ...start, longitude: 179.999 }, { ...start, longitude: -179.98 }]])!;
+  expect(acrossDateLine.headingAhead()).toBeCloseTo(90);
 });
 
 test("keeps small sideways offsets and corrects larger offsets to 50 meters", () => {
@@ -550,6 +592,12 @@ test("keeps selection when opening and dismissing the localized expanded chart",
   await view.render(<RouteMap route={route} defaultFullscreen={false} lang="de" />);
   await act(async () => { controls.onResponderGrant?.({ nativeEvent: { locationX: 210 } }); });
   const expand = view.container.querySelector("button[aria-label='Routenprofil erweitern']")!;
+  const collapse = expand.previousElementSibling as HTMLButtonElement;
+  expect(collapse.getAttribute("aria-label")).toBe("Routenprofil einklappen");
+  await act(async () => collapse.click());
+  expect(collapse.getAttribute("aria-label")).toBe("Routenprofil wiederherstellen");
+  expect(view.container.querySelector(`line[stroke='${theme.chart.cursorStroke}']`)).toBeNull();
+  expect(view.container.textContent).toContain("800 m");
   expect(expand.getAttribute("aria-label")).toBe("Routenprofil erweitern");
   await act(async () => expand.click());
   expect(view.container.querySelector("[role='dialog']")?.textContent).toContain("800 m");
@@ -557,6 +605,9 @@ test("keeps selection when opening and dismissing the localized expanded chart",
   expect(close?.getAttribute("aria-label")).toBe("Routenprofil minimieren");
   await act(async () => close?.click());
   expect(view.container.querySelector("[role='dialog']")).toBeNull();
+  expect(collapse.getAttribute("aria-label")).toBe("Routenprofil wiederherstellen");
+  await act(async () => collapse.click());
+  expect(view.container.querySelector(`line[stroke='${theme.chart.cursorStroke}']`)).toBeTruthy();
   await act(async () => expand.click());
   await act(async () => closeModal());
   expect(view.container.querySelector("[role='dialog']")).toBeNull();
@@ -744,4 +795,471 @@ test("can hide the map fullscreen control independently of chart expansion", asy
   const chartControl = view.container.querySelector<HTMLElement>("button[aria-label='Expand route profile']");
   await act(async () => chartControl!.click());
   expect(view.container.querySelector("[role='dialog']")?.getAttribute("data-presentation")).toBe("fullScreen");
+});
+
+test("download estimates are limited to measured styles, bounds and zoom levels", () => {
+  expect(estimatedSize(MapboxMapType.Outdoors3D, savedRegion)).toBe("Est. 325 MB");
+  expect(estimatedSize(MapboxMapType.Outdoors, savedRegion)).toBe("Est. 108 MB");
+  expect(estimatedSize(MapboxMapType.Satellite, savedRegion)).toBe("Size unknown");
+  expect(estimatedSize(MapboxMapType.Outdoors3D, { ...savedRegion, minZoom: 5 })).toBe("Size unknown");
+});
+
+test("offline mode keeps a saved choice and falls back to 3D Outdoors, then another complete pack", async () => {
+  const { provider, manager } = offlineFixture();
+  const pack = (mapType: MapboxMapType, percentage = 100, maxZoom = savedRegion.maxZoom) => ({
+    name: mapboxOfflinePackOptions({ ...savedRegion, maxZoom, mapType }).name,
+    status: async () => ({ percentage, completedResourceSize: 500 }),
+  });
+  manager.getPacks.mockResolvedValue([
+    pack(MapboxMapType.Outdoors), pack(MapboxMapType.SatelliteStreets3D), pack(MapboxMapType.Outdoors3D),
+    pack(MapboxMapType.Streets, 50), pack(MapboxMapType.Dark, 100, 10),
+  ]);
+  let offline: ReturnType<typeof useOfflineMap>;
+  function Example({ selected }: { selected: MapboxMapType }) {
+    offline = useOfflineMap(provider, selected);
+    return <span>{offline.current.label}</span>;
+  }
+  await view.render(<Example selected={MapboxMapType.Outdoors} />);
+  expect(offline!.enabled).toBe(true);
+  expect(view.container.textContent).toBe("Outdoors");
+  expect(offline!.options.map(({ label }) => label)).toEqual(["3D Outdoors", "3D Satellite Streets", "Outdoors"]);
+  await act(async () => offline.option!.onSelect());
+  await view.render(<Example selected={MapboxMapType.Streets} />);
+  expect(view.container.textContent).toBe("Streets");
+  await act(async () => offline.option!.onSelect());
+  expect(view.container.textContent).toBe("3D Outdoors");
+  await act(async () => offline.download(MapboxMapType.Outdoors3D));
+  expect(manager.createPack).not.toHaveBeenCalled();
+  expect(manager.getPacks).toHaveBeenCalledTimes(1);
+  await act(async () => offline.remove(offline.saved[0]));
+  expect(view.container.textContent).toBe("3D Satellite Streets");
+  expect(manager.deletePack).toHaveBeenCalledTimes(1);
+  expect(offline!.saved.length).toBe(2);
+  await view.render(<Example selected={MapboxMapType.Outdoors} />);
+  expect(view.container.textContent).toBe("Outdoors");
+  expect(manager.getPack).not.toHaveBeenCalled();
+});
+
+test("the example shares a download with scripts, displays progress and skips a saved pack", async () => {
+  const { provider, manager } = offlineFixture();
+  let offline: ReturnType<typeof useOfflineMap>;
+  function Example() {
+    offline = useOfflineMap(provider, MapboxMapType.Streets);
+    return null;
+  }
+  await view.render(<Example />);
+  expect(offline!.enabled).toBe(false);
+  expect(manager.createPack).not.toHaveBeenCalled();
+  await act(async () => { void offline.download(MapboxMapType.Outdoors3D); void offline.download(MapboxMapType.Outdoors3D); });
+  expect(manager.createPack).toHaveBeenCalledTimes(1);
+  const [options, progress] = manager.createPack.mock.calls[0];
+  expect(options).toEqual(mapboxOfflinePackOptions(savedRegion));
+  await act(async () => progress({}, { state: "active", completedResourceCount: 2, requiredResourceCount: 8, completedResourceSize: 512 }));
+  const details = { name: options.name, mapType: MapboxMapType.Outdoors3D, state: "downloading", percentage: 25,
+    completedResourceCount: 2, requiredResourceCount: 8, bytes: 512, reused: false };
+  expect(offline!.progress).toEqual(details);
+  const onProgress = mock();
+  const script = downloadMapboxOfflineRegion(provider, savedRegion, { onProgress });
+  expect(onProgress).toHaveBeenCalledWith(25, details);
+  expect(await getMapboxOfflineRegionStatus(provider, savedRegion)).toEqual({ name: options.name, state: "downloading", bytes: 512 });
+  await act(async () => progress({}, { state: "complete", percentage: 100, completedResourceSize: 1024,
+    completedResourceCount: 8, requiredResourceCount: 8 }));
+  expect(await script).toEqual({ name: options.name, bytes: 1024, reused: false });
+  expect(onProgress).toHaveBeenLastCalledWith(100, { ...details, state: "complete", percentage: 100, completedResourceCount: 8, bytes: 1024 });
+  expect(offline!.enabled).toBe(true);
+  expect(offline!.current.id).toBe(MapboxMapType.Outdoors3D);
+  await act(async () => offline.download(MapboxMapType.Outdoors3D));
+  expect(manager.createPack).toHaveBeenCalledTimes(1);
+  expect(manager.deletePack).not.toHaveBeenCalled();
+});
+
+test("batch requests select styles, skip duplicates and report overall and per-map progress", async () => {
+  const { provider, manager } = offlineFixture();
+  const onProgress = mock();
+  const { Outdoors, Outdoors3D, SatelliteStreets3D } = MapboxMapType;
+  manager.getPack.mockResolvedValueOnce({ status: async () => ({ state: "complete", completedResourceSize: 42 }) });
+  const result = downloadMapboxOfflineRegions(provider, savedRegion, [Outdoors, Outdoors, SatelliteStreets3D], { onProgress });
+  await act(async () => {});
+  expect(manager.createPack).toHaveBeenCalledTimes(1);
+  const [options, update] = manager.createPack.mock.calls[0];
+  expect(options.tilesets).toEqual(["mapbox://mapbox.mapbox-terrain-dem-v1"]);
+  expect(options.styleURL).toContain("satellite-streets");
+  expect(onProgress).toHaveBeenCalledWith(50, expect.objectContaining({ mapIndex: 0, reused: true, percentage: 100 }));
+  update({}, { state: "active", percentage: 50, completedResourceSize: 2048 });
+  expect(onProgress).toHaveBeenLastCalledWith(75, expect.objectContaining({
+    mapType: SatelliteStreets3D, mapCount: 2, mapIndex: 1, percentage: 50, bytes: 2048,
+  }));
+  update({}, { state: "complete", percentage: null });
+  expect((await result).map((r) => r.mapType)).toEqual([Outdoors, SatelliteStreets3D]);
+  expect(onProgress).toHaveBeenLastCalledWith(100, expect.objectContaining({ state: "complete", bytes: 2048 }));
+  const flat = mapboxOfflinePackOptions({ ...savedRegion, mapType: Outdoors });
+  const terrain = mapboxOfflinePackOptions({ ...savedRegion, mapType: Outdoors3D });
+  expect(terrain).toEqual(mapboxOfflinePackOptions(savedRegion));
+  expect(terrain.tilesets).toEqual(options.tilesets);
+  expect(flat.tilesets).toBeUndefined();
+  expect(flat.name).toEqual("rrp_outdoors-v12_20.2_48.75_20.69_49.06_0_14");
+  expect(flat.name).not.toEqual(terrain.name);
+  expect(flat.styleURL).toBe(terrain.styleURL);
+  expect(await getDownloadedMapboxRegions(provider, savedRegion)).toEqual([]);
+});
+
+function offlineFixture() {
+  const manager = {
+    getPacks: mock(async () => []),
+    getPack: mock(async () => undefined),
+    createPack: mock(async () => {}),
+    subscribe: mock(async () => {}),
+    unsubscribe: mock(),
+    deletePack: mock(),
+  };
+  const provider = { type: "mapbox" as const, accessToken: "pk.example",
+    sdk: { setAccessToken: mock(async () => null), offlineManager: manager } };
+  return { provider, manager, name: mapboxOfflinePackOptions(savedRegion).name };
+}
+
+test("the download function passes each caller's bounds, zoom range and map style to Mapbox", async () => {
+  const { provider, manager } = offlineFixture();
+  const custom = {
+    bounds: { west: -123.1, south: 37.5, east: -122.2, north: 37.9 },
+    minZoom: 7,
+    maxZoom: 13,
+    mapType: MapboxMapType.Streets,
+  };
+  const local = downloadMapboxOfflineRegion(provider, savedRegion);
+  const other = downloadMapboxOfflineRegion(provider, custom);
+  await act(async () => {});
+  expect(manager.createPack).toHaveBeenCalledTimes(2);
+  const [[first, finishFirst], [second, finishSecond]] = manager.createPack.mock.calls;
+  expect(first.name).not.toBe(second.name);
+  expect(second).toMatchObject({
+    bounds: [[-122.2, 37.9], [-123.1, 37.5]],
+    minZoom: 7,
+    maxZoom: 13,
+    styleURL: "mapbox://styles/mapbox/streets-v12",
+  });
+  finishSecond({}, { state: "complete", completedResourceSize: 23 });
+  finishFirst({}, { state: "complete", completedResourceSize: 42 });
+  expect(await other).toMatchObject({ name: second.name, bytes: 23 });
+  expect(await local).toMatchObject({ name: first.name, bytes: 42 });
+});
+
+test("a native script reads a saved pack without starting another download", async () => {
+  const { provider, manager, name } = offlineFixture();
+  manager.getPack.mockResolvedValue({ status: async () => ({ percentage: 100, completedResourceSize: 512 }) });
+  expect(await getMapboxOfflineRegionStatus(provider, savedRegion)).toEqual({ name, state: "complete", bytes: 512 });
+  const onProgress = mock();
+  expect(await downloadMapboxOfflineRegion(provider, savedRegion, { onProgress }))
+    .toEqual({ name, bytes: 512, reused: true });
+  expect(onProgress).toHaveBeenCalledWith(100, expect.objectContaining({ reused: true, bytes: 512 }));
+  expect(manager.createPack).not.toHaveBeenCalled();
+  expect(manager.deletePack).not.toHaveBeenCalled();
+  expect(manager.unsubscribe).not.toHaveBeenCalled();
+});
+
+test("concurrent script calls share progress and wait for completion, not just pack registration", async () => {
+  const { provider, manager, name } = offlineFixture();
+  const first = mock(), second = mock(), finished = mock();
+  const a = downloadMapboxOfflineRegion(provider, savedRegion, { onProgress: first });
+  const b = downloadMapboxOfflineRegion({ ...provider }, { ...savedRegion }, { onProgress: second });
+  void a.then(finished);
+  await act(async () => {});
+  expect(manager.getPack).toHaveBeenCalledTimes(1);
+  expect(manager.createPack).toHaveBeenCalledTimes(1);
+  expect(await getMapboxOfflineRegionStatus(provider, savedRegion)).toMatchObject({ state: "downloading" });
+  const [, progress] = manager.createPack.mock.calls[0];
+  progress({}, { state: "active", percentage: 23.8 });
+  expect(first).toHaveBeenLastCalledWith(23, expect.objectContaining({ percentage: 23 }));
+  expect(second).toHaveBeenLastCalledWith(23, expect.objectContaining({ percentage: 23 }));
+  expect(finished).not.toHaveBeenCalled();
+  progress({}, { state: "complete", percentage: 100, completedResourceSize: 4096 });
+  const result = { name, bytes: 4096, reused: false };
+  expect(await Promise.all([a, b])).toEqual([result, result]);
+  expect(first).toHaveBeenLastCalledWith(100, expect.objectContaining({ percentage: 100 }));
+  expect(second).toHaveBeenLastCalledWith(100, expect.objectContaining({ percentage: 100 }));
+  expect(manager.unsubscribe).toHaveBeenCalledWith(name);
+});
+
+test("a script attaches to an active native pack without restarting it", async () => {
+  const { provider, manager, name } = offlineFixture();
+  const resume = mock(async () => {});
+  manager.getPack.mockResolvedValue({ resume, status: async () => ({ state: "active", percentage: 51 }) });
+  const transfer = downloadMapboxOfflineRegion(provider, savedRegion);
+  await act(async () => {});
+  expect(manager.subscribe).toHaveBeenCalledTimes(1);
+  expect(manager.createPack).not.toHaveBeenCalled();
+  expect(resume).not.toHaveBeenCalled();
+  manager.subscribe.mock.calls[0][1]({}, { state: "complete", percentage: null });
+  expect(await transfer).toEqual({ name, bytes: 0, reused: false });
+  expect(manager.unsubscribe).toHaveBeenCalledWith(name);
+});
+
+test("an interrupted pack resumes without deletion and a failed transfer can be retried", async () => {
+  const { provider, manager } = offlineFixture();
+  const resume = mock(async () => {});
+  manager.getPack.mockResolvedValue({ resume, status: async () => ({
+    requiredResourceCount: 40, completedResourceCount: 19, completedResourceSize: 64,
+  }) });
+  const attempt = downloadMapboxOfflineRegion(provider, savedRegion);
+  await act(async () => {});
+  expect(resume).toHaveBeenCalledTimes(1);
+  manager.subscribe.mock.calls[0][2]({}, { message: "Connection lost" });
+  await expect(attempt).rejects.toThrow("Connection lost");
+  expect(manager.unsubscribe).toHaveBeenCalledTimes(1);
+  const retry = downloadMapboxOfflineRegion(provider, savedRegion);
+  await act(async () => {});
+  expect(resume).toHaveBeenCalledTimes(2);
+  manager.subscribe.mock.calls[1][1]({}, { state: "complete", percentage: 100, completedResourceSize: 128 });
+  expect(await retry).toMatchObject({ bytes: 128, reused: false });
+  expect(manager.createPack).not.toHaveBeenCalled();
+  expect(manager.deletePack).not.toHaveBeenCalled();
+});
+
+test("Android retries partial terrain packs with the DEM tileset and preserves complete packs", async () => {
+  const { Platform } = await import("react-native");
+  const original = Platform.OS;
+  try {
+    Object.assign(Platform, { OS: "android" });
+    const { provider, manager, name } = offlineFixture();
+    const resume = mock();
+    manager.getPack.mockResolvedValueOnce({ resume, status: async () => ({
+      requiredResourceCount: 64, completedResourceCount: 20, completedResourceSize: 10,
+    }) });
+    const job = downloadMapboxOfflineRegion(provider, savedRegion);
+    await act(async () => {});
+    expect(manager.deletePack).toHaveBeenCalledWith(name);
+    expect(resume).not.toHaveBeenCalled();
+    const [options, finish] = manager.createPack.mock.calls[0];
+    expect(options.tilesets).toEqual(["mapbox://mapbox.mapbox-terrain-dem-v1"]);
+    finish({}, { state: "complete", completedResourceSize: 512 });
+    await job;
+    manager.getPack.mockResolvedValueOnce({ status: async () => ({ percentage: 100, completedResourceSize: 512 }) });
+    expect((await downloadMapboxOfflineRegion(provider, savedRegion)).reused).toBe(true);
+    expect(manager.deletePack).toHaveBeenCalledTimes(1);
+  } finally {
+    Object.assign(Platform, { OS: original });
+  }
+});
+
+test("the script leaves unknown packs untouched and rejects invalid credentials or bounds", async () => {
+  const { provider, manager } = offlineFixture();
+  await expect(downloadMapboxOfflineRegion({ ...provider, accessToken: "sk.invalid" }, savedRegion)).rejects.toThrow("public");
+  await expect(downloadMapboxOfflineRegion(provider, { ...savedRegion, minZoom: 20 })).rejects.toThrow(RangeError);
+  await expect(downloadMapboxOfflineRegion(provider, { ...savedRegion, mapType: "invalid" })).rejects.toThrow("Unknown Mapbox style");
+  expect(provider.sdk.setAccessToken).not.toHaveBeenCalled();
+  manager.getPack.mockResolvedValue({ status: async () => ({}) });
+  await expect(downloadMapboxOfflineRegion(provider, savedRegion)).rejects.toThrow("status unavailable");
+  expect(manager.deletePack).not.toHaveBeenCalled();
+  expect(manager.createPack).not.toHaveBeenCalled();
+});
+
+const offlineRegion = {
+  mapType: MapboxMapType.Outdoors,
+  bounds: { west: 19, south: 47, east: 23, north: 51 },
+  minZoom: 10,
+  maxZoom: 14,
+};
+
+test("offline packs use Mapbox coordinate order, style and distinct region identities", () => {
+  const pack = mapboxOfflinePackOptions(offlineRegion);
+  expect(pack).toMatchObject({
+    bounds: [[23, 51], [19, 47]], minZoom: 10, maxZoom: 14,
+    styleURL: "mapbox://styles/mapbox/outdoors-v12",
+  });
+  expect(mapboxOfflinePackOptions({ ...offlineRegion }).name).toBe(pack.name);
+  for (const change of [{ minZoom: 8 }, { mapType: MapboxMapType.Streets }, { bounds: { ...offlineRegion.bounds, west: 18 } }]) {
+    expect(mapboxOfflinePackOptions({ ...offlineRegion, ...change }).name).not.toBe(pack.name);
+  }
+  for (const change of [{ maxZoom: 9 }, { minZoom: 10.5 }, { maxZoom: 23 },
+    { bounds: { ...offlineRegion.bounds, west: "19" } },
+    { bounds: { ...offlineRegion.bounds, south: -89 } }, { bounds: { ...offlineRegion.bounds, west: 24 } }]) {
+    expect(() => mapboxOfflinePackOptions({ ...offlineRegion, ...change })).toThrow(RangeError);
+  }
+});
+
+test("Mapbox shares the native chart, camera, route points and fullscreen state", async () => {
+  let mapbox: {
+    styleURL: string;
+    onDidFinishLoadingMap: () => void;
+    onMapIdle: () => void;
+    onCameraChanged: (event: object) => void;
+    onPress: (event: object) => void;
+    onMapLoadingError: (event: object) => void;
+  };
+  const setAccessToken = mock(async () => null);
+  const onReady = mock();
+  const sdk = {
+    setAccessToken,
+    MapView({ children, ...handlers }: typeof mapbox & NativeProps) {
+      mapbox = handlers;
+      return <div data-provider="mapbox">{children}</div>;
+    },
+    Camera: forwardRef(({ defaultSettings, ...limits }: { defaultSettings: { zoomLevel: number } }, ref) => {
+      useImperativeHandle(ref, () => ({ setCamera }));
+      return <span data-zoom={defaultSettings.zoomLevel} data-limits={JSON.stringify(limits)} />;
+    }),
+    RasterDemSource: ({ id, url, children }: NativeProps & { id: string; url: string }) =>
+      <div data-dem={id} data-url={url}>{children}</div>,
+    HillshadeLayer: ({ sourceID, belowLayerID }: { sourceID: string; belowLayerID: string }) =>
+      <span data-shade={sourceID} data-below={belowLayerID} />,
+    Terrain: ({ sourceID, style }: { sourceID: string; style: { exaggeration: number } }) =>
+      <span data-source={sourceID} data-exaggeration={style.exaggeration} />,
+    ShapeSource: ({ id, children }: NativeProps & { id: string }) => <div data-shape={id}>{children}</div>,
+    LineLayer: ({ style }: { style: { lineColor: string } }) => <div data-track-color={style.lineColor} />,
+    MarkerView: ({ children, coordinate }: { children: ReactNode; coordinate: number[] }) =>
+      <div data-pin={coordinate.join(",")}>{children}</div>,
+    CircleLayer: () => null,
+  };
+  const provider = { type: "mapbox" as const, accessToken: "pk.native", sdk };
+  await view.render(<RouteMap route={route} provider={{ ...provider, accessToken: "sk.invalid" }} />);
+  expect(setAccessToken).not.toHaveBeenCalled();
+  expect(view.container.textContent).toContain("public access token");
+  await view.render(<RouteMap route={route} provider={provider} onMapReady={onReady} />);
+  expect(setAccessToken).toHaveBeenCalledWith("pk.native");
+  const trackColor = () => view.container.querySelector("[data-track-color]")?.getAttribute("data-track-color");
+  expect(trackColor()).toBe(theme.tooltip.background);
+  expect(view.container.querySelector("[data-dem]")).toBeTruthy();
+  const cameraLimits = () => JSON.parse(view.container.querySelector("[data-limits]")!.getAttribute("data-limits")!);
+  const switchProvider = mock();
+  const providerSwitch = <button aria-label="Switch provider" onClick={switchProvider}>Switch</button>;
+  const offlineRegions = [offlineRegion, { ...offlineRegion, mapType: MapboxMapType.Outdoors3D, maxZoom: 12 }];
+  await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegions }}
+    mapType={MapboxMapType.Outdoors} showMapTypeControl />);
+  expect(view.container.querySelector("[data-dem]")).toBeNull();
+  expect(cameraLimits().maxZoomLevel).toBe(14);
+  await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegions }}
+    mapType={MapboxMapType.Light} showMapTypeControl />);
+  expect(view.container.querySelector("[data-dem]")).toBeTruthy();
+  expect(cameraLimits().maxZoomLevel).toBe(12);
+  const mode = { toggle: true, label: "Offline mode", onSelect: mock(), selected: true };
+  await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegions, offlineOption: mode }}
+    providerSwitch={providerSwitch} excludedMapTypes={[MapboxMapType.Outdoors3D]} showMapTypeControl />);
+  expect(view.container.querySelector("[data-dem]")).toBeNull();
+  await act(async () => view.container.querySelector<HTMLElement>('button[aria-label="Map style"]')!.click());
+  expect(view.container.querySelector('[aria-label="Outdoors"]')).toBeTruthy();
+  expect(view.container.querySelector('[aria-label="3D Outdoors"]')).toBeNull();
+  expect(view.container.querySelector('[aria-label="Streets"]')).toBeNull();
+  expect(view.container.textContent).toContain("Offline mode");
+  await act(async () => view.container.querySelector<HTMLElement>('[aria-label="Switch provider"]')!.click());
+  expect(switchProvider).toHaveBeenCalledTimes(1);
+  await view.render(<RouteMap route={route} provider="google" providerSwitch={providerSwitch}
+    excludedMapTypes={[GoogleMapType.Hybrid]} showMapTypeControl />);
+  expect(view.container.querySelector('[aria-label="Roadmap"]')).toBeTruthy();
+  expect(view.container.querySelector('[aria-label="Hybrid"]')).toBeNull();
+  expect(view.container.textContent).not.toContain("Offline mode");
+  await act(async () => closeModal());
+  const selectStyle = mock();
+  const selectSaved = mock();
+  const offlineOption = { label: "Outdoors offline", selected: true, onSelect: selectSaved };
+  await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegion, offlineOption }}
+    theme={{ colors: { primaryMuted: "#dc2626" }, map: { outdoorsRouteColor: "#7c3aed" } }}
+    appearance={{ mapTypePickerFullscreen: true }} onMapTypeChange={selectStyle} showMapTypeControl />);
+  expect(trackColor()).toBe("#7c3aed");
+  expect(mapbox.styleURL).toBe(mapboxOfflinePackOptions(offlineRegion).styleURL);
+  expect(cameraLimits()).toMatchObject({
+    maxBounds: { ne: [23, 51], sw: [19, 47] }, minZoomLevel: 10, maxZoomLevel: 14,
+  });
+  const tap = async (label: string) => act(async () => {
+    view.container.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!.click();
+  });
+  await tap("Map style");
+  const selector = view.container.querySelector("[role='dialog'] [role='dialog']");
+  expect(selector?.getAttribute("data-presentation")).toBe("fullScreen");
+  expect(selector?.querySelector("[data-safe-area]")).toBeTruthy();
+  const labels = [...selector!.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
+  expect(labels.slice(1, 4)).toEqual(["3D Outdoors", "3D Satellite Streets", "Outdoors offline"]);
+  expect(selector?.querySelector("[aria-label='Outdoors offline']")?.textContent).toContain("✓");
+  expect(selector?.querySelector("[aria-label='Outdoors']")?.textContent).not.toContain("✓");
+  await tap("Outdoors offline");
+  expect(selectSaved).toHaveBeenCalledTimes(1);
+  expect(selectStyle).not.toHaveBeenCalled();
+  expect(view.container.querySelector("[role='dialog'] [role='dialog']")).toBeNull();
+  await tap("Map style");
+  expect(view.container.querySelector('[aria-label="Reset north up"]')).toBeNull();
+  await tap("3D Outdoors");
+  expect(selectStyle).toHaveBeenCalledWith(MapboxMapType.Outdoors3D);
+  expect(mapbox.styleURL).toBe(mapboxOfflinePackOptions(offlineRegion).styleURL);
+  expect(cameraLimits().maxBounds).toBeUndefined();
+  expect(trackColor()).toBe("#7c3aed");
+  expect(view.container.querySelector("[data-dem]")).toBeTruthy();
+  expect(view.container.querySelector('[data-shade="rrp-hillshade-dem"]')?.getAttribute("data-below")).toBe("track");
+  await tap("Automatic route heading");
+  expect(setCamera.mock.calls.at(-1)?.[0].heading).toBeGreaterThan(25);
+  expect(setCamera.mock.calls.at(-1)?.[0].heading).toBeLessThan(40);
+  await tap("Automatic route heading");
+  await tap("Rotate left");
+  expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({ heading: 330 }));
+  await act(async () => mapbox.onCameraChanged({ properties: { center: [20, 48], zoom: 13, heading: 350, pitch: 55 } }));
+  await tap("Rotate right");
+  expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({ heading: 20 }));
+  await tap("Map style");
+  await tap("3D Satellite Streets");
+  expect(selectStyle).toHaveBeenCalledWith(MapboxMapType.SatelliteStreets3D);
+  expect(mapbox.styleURL).toBe("mapbox://styles/mapbox/satellite-streets-v12");
+  expect(cameraLimits().maxBounds).toBeUndefined();
+  expect(view.container.querySelector("[data-shade]")).toBeNull();
+  const dem = view.container.querySelector('[data-dem="rrp-terrain-dem"]');
+  expect(dem?.getAttribute("data-url")).toBe("mapbox://mapbox.mapbox-terrain-dem-v1");
+  expect(dem?.querySelector('[data-source="rrp-terrain-dem"]')?.getAttribute("data-exaggeration")).toBe("1.5");
+  expect(setCamera).toHaveBeenCalledWith(expect.objectContaining({ pitch: 55 }));
+  await tap("Automatic route heading");
+  const initial = setCamera.mock.calls.at(-1)?.[0].heading;
+  await act(async () => mapbox.onPress({ geometry: { type: "Point", coordinates: [22, 50] } }));
+  expect(setCamera.mock.calls.at(-1)?.[0].heading).not.toBe(initial);
+  await tap("Reset north up");
+  expect(setCamera).toHaveBeenLastCalledWith({ heading: 0, animationDuration: 0 });
+  await tap("Map style");
+  await tap("Streets");
+  expect(view.container.querySelector("[data-dem]")).toBeNull();
+  expect(setCamera).toHaveBeenCalledWith(expect.objectContaining({ pitch: 0, heading: 0 }));
+  expect(view.container.querySelector('[aria-label="Rotate left"]')).toBeNull();
+  expect(selectStyle).toHaveBeenCalledWith(MapboxMapType.Streets);
+  expect(cameraLimits().maxBounds).toBeUndefined();
+  expect(mapbox.styleURL).toBe("mapbox://styles/mapbox/streets-v12");
+  expect(trackColor()).toBe("#dc2626");
+  expect(view.container.querySelector("button[aria-label='Map style']")).toBeTruthy();
+  await view.render(<RouteMap route={route} provider={provider} mapType={MapboxMapType.Outdoors}
+    theme={{ colors: { primaryMuted: "#dc2626" } }} />);
+  expect(trackColor()).toBe("#dc2626");
+  const styleURL = "mapbox://styles/mapbox/outdoors-v12";
+  await view.render(<RouteMap route={route} provider={provider} mapType={MapboxMapType.Outdoors} onMapReady={onReady} />);
+  expect(mapbox.styleURL).toBe(styleURL);
+  expect(trackColor()).toBe(theme.tooltip.background);
+  expect(setAccessToken).toHaveBeenCalledTimes(2);
+  expect(view.container.querySelector("[data-zoom='10']")).toBeTruthy();
+  expect(view.container.querySelector("[data-shape='route']")).toBeTruthy();
+  expect([...view.container.querySelectorAll("[data-pin]")].map((pin) => pin.textContent))
+    .toEqual(["Start", "Ridge", "Finish"]);
+  const pin = view.container.querySelector<HTMLButtonElement>('[data-pin="21,49"] button')!;
+  await act(async () => pin.click());
+  expect(view.container.querySelector("[data-shape='cursor']")).toBeTruthy();
+  expect(view.container.textContent).toContain("A12");
+  await act(async () => mapbox.onDidFinishLoadingMap());
+  expect(onReady).toHaveBeenCalledTimes(1);
+  await act(async () => mapbox.onPress({ geometry: { type: "Point", coordinates: [20, 48] } }));
+  expect(view.container.querySelector("[data-shape='cursor']")).toBeTruthy();
+  await act(async () => controls.onResponderGrant?.({ nativeEvent: { locationX: 350 } }));
+  expect(setCamera).toHaveBeenCalledWith(expect.objectContaining({ centerCoordinate: [22, 50] }));
+  await act(async () => mapbox.onCameraChanged({ properties: { center: [20, 48], zoom: 13, heading: 0, pitch: 0 } }));
+  await act(async () => closeModal());
+  expect(view.container.querySelector("[data-zoom='13']")).toBeTruthy();
+  await act(async () => mapbox.onMapLoadingError({ type: "style" }));
+  expect(view.container.textContent).toContain("Could not load Mapbox");
+  await view.render(<RouteMap route={route} provider="google" />);
+  expect(view.container.querySelector("[data-provider='google']")).toBeTruthy();
+
+  const next = { ...route, id: "second", center: { lat: 48, lng: 20 }, zoomVertical: 13 };
+  const ready = mock();
+  await view.render(<RouteMap routes={[route, next]} provider={{ ...provider, offlineRegion }}
+    showMapTypeControl onMapReady={ready} renderRoutePicker={({ onSelectRoute }) =>
+      <button aria-label="Next" onClick={() => onSelectRoute(next.id)}>Next</button>} />);
+  const mapView = view.container.querySelector("[data-provider='mapbox']");
+  const firstPin = view.container.querySelector("[data-pin]");
+  await act(async () => mapbox.onDidFinishLoadingMap());
+  await tap("Choose route");
+  await tap("Next");
+  expect(view.container.querySelector("[data-provider='mapbox']")).toBe(mapView);
+  expect(view.container.querySelector("[data-pin]")).not.toBe(firstPin);
+  expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({ centerCoordinate: [20, 48], zoomLevel: 12 }));
+  await act(async () => { mapbox.onMapIdle(); mapbox.onMapIdle(); });
+  expect(ready).toHaveBeenCalledTimes(2);
 });

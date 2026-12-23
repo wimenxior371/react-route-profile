@@ -10,6 +10,7 @@ export type RoutePosition = {
 
 const toRadians = Math.PI / 180;
 const METERS_PER_DEGREE = 6_371_000 * toRadians;
+const LOOK_AHEAD_METERS = 1500;
 const TURN_HEADING_SPAN_METERS = 50;
 const TURN_HEADING_GAP_METERS = 25;
 const TURN_FADE_COS = Math.cos(15 * toRadians);
@@ -126,6 +127,27 @@ export function createProfilePath(lines: readonly (readonly RouteCoordinate[])[]
     },
 
     at,
+
+    /** Forward bearing over roughly 1.5 km of route, using the local Mercator scale. */
+    headingAhead(distance = 0): number {
+      const latitude = at(distance).coordinate.latitude;
+      const scale = METERS_PER_DEGREE * Math.cos(latitude * toRadians);
+      // At the finish, keep the last approach instead of pointing back along the route.
+      const start = Math.max(0, Math.min(distance, total - 50 / scale));
+      const from = at(start).coordinate;
+      let span = Math.min(total - start, LOOK_AHEAD_METERS / scale);
+      // A loop may end almost on its start. Shorten the window to find a useful direction.
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const to = at(start + span).coordinate;
+        const east = deltaLongitude(from.longitude, to.longitude);
+        const north = mercatorY(to.latitude) - mercatorY(from.latitude);
+        if (Math.hypot(east, north) > span * 0.05 || span * scale < 1) {
+          return (Math.atan2(east, north) / toRadians + 360) % 360;
+        }
+        span /= 2;
+      }
+      return 0;
+    },
 
     cameraCenter(position: RoutePosition, previousCenter: RouteCoordinate, toleranceMeters: number): RouteCoordinate {
       const { coordinate, distance } = position;

@@ -7,15 +7,27 @@ export type Translations = {
     loadingMap: string;
   };
   routeMap: {
+    mapboxTokenMissing: string;
+    mapboxFailure: string;
     apiKeyMissing: string;
     googleMapsFailure: string;
     enterFullscreen: string;
     exitFullscreen: string;
     closeMap: string;
+    cancel: string;
+    chooseMapType: string;
+    autoHeading: string;
+    rotateLeft: string;
+    resetNorth: string;
+    rotateRight: string;
+    customMapType: string;
     chooseRoute: string;
     closeRoutePicker: string;
     userLocation: string;
     centerOnLocation: string;
+    profileTitle: string;
+    collapseProfile: string;
+    restoreProfile: string;
     expandRouteProfile: string;
     minimizeRouteProfile: string;
     scrollToExplore: string;

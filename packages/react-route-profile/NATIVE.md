@@ -1,10 +1,12 @@
 # React Native and Expo
 
-`react-route-profile/native` provides an interactive Google map and elevation profile for iOS and Android. It uses the native Google Maps SDKs through `react-native-maps` and renders the profile with `react-native-svg`. Both entry points share route and elevation preparation, waypoint matching, profile details, marker artwork, surface textures, themes, and translations.
+`react-route-profile/native` supports Mapbox and Google Maps on iOS and Android. Both use the same elevation chart, profile gestures, route picker, theme, and fullscreen controls.
 
-## Install and configure Google Maps
+Configure either provider independently or use both. The example enables Mapbox when `EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN` and the native Mapbox module are present. It detects the Google Maps key for the current platform in the installed client’s Expo config. A key for one platform never enables Google Maps on the other. With both providers, the example opens in Mapbox and offers a switch on the home screen and in the style picker. With neither configured, setup instructions remain available.
 
-Run these commands in your Expo app.
+## Install native dependencies
+
+These are the shared native dependencies for either provider. Installing `react-native-maps` does not require a Google key for a Mapbox-only app.
 
 ```sh
 bun add react-route-profile
@@ -13,7 +15,154 @@ bunx expo install react-native-maps react-native-svg react-native-safe-area-cont
 
 Import components and types from `react-route-profile/native`. The root entry point is for the web. If a native app imports it, the library throws an error that identifies the native entry point.
 
-Enable **Maps SDK for iOS** and **Maps SDK for Android** in Google Cloud. Restrict the iOS key to your app's bundle identifier. Restrict the Android key to your package name and the SHA-1 fingerprint of the certificate used to sign that build. Supply the keys to the `react-native-maps` plugin through your Expo build environment and rebuild the development client after changing them. [Expo Google Maps setup](https://docs.expo.dev/versions/latest/sdk/map-view/#deploy-app-with-google-maps)
+## Configure Mapbox
+
+Keep the base dependencies above. Install `@rnmapbox/maps` 10.3.19, add `"@rnmapbox/maps"` to Expo's plugins and rebuild your development client. Create a public native `pk.` token with `styles:read` and `fonts:read`. The example shares it across iOS and Android. Leave allowed URLs empty for native SDKs. Never pass a secret token to the app.
+
+```tsx
+import Mapbox from "@rnmapbox/maps";
+import { MapboxMapType, RouteMap, type MapboxProvider } from "react-route-profile/native";
+
+const provider: MapboxProvider = {
+  type: "mapbox",
+  accessToken: process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN!,
+  sdk: Mapbox,
+};
+
+<RouteMap provider={provider} route={route} showMapTypeControl excludedMapTypes={[MapboxMapType.Dark]} />;
+```
+
+Mapbox defaults to **3D Outdoors**. Set `provider.styleURL` to use a custom style. Use `excludedMapTypes` with the active provider’s enum to hide presets. The native SDK sets the token for the whole app. Use the same token across simultaneous native maps.
+
+Use `showMapTypeControl` alone for a layers button that remembers the selection per provider. For a controlled picker, pass `mapType` and `onMapTypeChange` as in the [switching example](README.md#switching-map-styles), importing from `react-route-profile/native`. The selected preset takes precedence over `styleURL`.
+
+Outdoors uses a dark navy route line by default, including in saved regions. Override it with `theme={{ map: { outdoorsRouteColor: "#7c3aed" } }}` without affecting other styles or downloading the region again.
+
+### 3D terrain
+
+Choose **3D Satellite Streets** (`mapType={MapboxMapType.SatelliteStreets3D}`) or **3D Outdoors** (`mapType={MapboxMapType.Outdoors3D}`). Both use [RasterDemSource](https://rnmapbox.github.io/docs/components/RasterDemSource) and [Terrain](https://rnmapbox.github.io/docs/components/Terrain). The camera starts at a 55° pitch. Terrain height is scaled by 1.5× for visibility. 3D Outdoors adds hillshading beneath the route, with illumination from the northwest. The profile still shows the original route elevations.
+
+Use the arrows to turn 30° left or right, or twist the map with two fingers. The compass follows the heading. Tap **N** to restore north-up without changing the center, zoom or tilt. Switching between 3D styles keeps the heading. Choosing a flat Mapbox style resets the heading and tilt.
+
+Tap **A** to turn on automatic heading. The button turns green and the camera faces a point about 1.5 km ahead along the route. Drag the profile or tap a new route point to change direction. Near the finish the camera uses the remaining stretch, then holds the final approach. Tap **A** again to keep the current angle or use a manual rotation control to take over.
+
+Both 3D downloads include the [Mapbox Terrain-DEM tileset](https://docs.mapbox.com/data/tilesets/reference/mapbox-terrain-dem-v1/) alongside the base style. Flat packs still work and keep their existing names. Download the 3D version separately for terrain and hillshading.
+
+## Offline Mapbox regions
+
+Open **Offline maps → Downloads** in the native example. Each style has its own download for Slovak Paradise, covering all three routes. You can close the list while downloading and follow progress on the home screen. Tap **Manage** to add more styles or remove one.
+
+The manager displays estimated pack sizes from measurements of the same area, style and zoom levels. It shows **Size unknown** when there is no sample. The example remembers additional measured sizes during the session. Mapbox can reuse tiles, so a pack’s size can exceed the extra storage or data used. See [Mapbox’s offline sizing guidance](https://docs.mapbox.com/help/troubleshooting/estimating-offline-usage/).
+
+**Offline mode** starts enabled when saved maps are available. Toggle it on the home screen or in the fullscreen style picker. It keeps the selected style if saved, prefers 3D Outdoors otherwise, then tries the remaining saved styles in picker order. Only available styles appear. Turning the switch off restores the full list. A device without saved packs stays in online mode.
+
+The [Mapbox mobile SDKs](https://docs.mapbox.com/help/dive-deeper/mobile-offline/) automatically use saved tiles. The switch constrains the camera to the region and selects its style. It does not disable network access. To verify offline coverage, disconnect the device after the download. A development client still needs Metro for its JavaScript bundle on launch.
+
+### Download a region from code
+
+Call `downloadMapboxOfflineRegion` in an iOS or Android app using the [Mapbox provider above](#configure-mapbox). You can run it from an app startup script, a trip preparation function or a button. No map needs to be mounted. The device SDK stores the tiles locally, so a standalone Node.js or Bun script on your computer cannot populate this cache.
+
+```ts
+import {
+  downloadMapboxOfflineRegion,
+  type MapboxOfflineRegion,
+} from "react-route-profile/native";
+
+const region: MapboxOfflineRegion = {
+  bounds: { west: 20.2, south: 48.75, east: 20.69, north: 49.06 },
+  minZoom: 0,
+  maxZoom: 14,
+  mapType: MapboxMapType.Outdoors3D,
+};
+
+async function saveTripMap(provider: MapboxProvider, region: MapboxOfflineRegion) {
+  const { name, bytes, reused } = await downloadMapboxOfflineRegion(provider, region, {
+    onProgress(percent, details) {
+      console.log(percent + "%", details.bytes, details.completedResourceCount, details.requiredResourceCount);
+    },
+  });
+  console.log(reused ? "Already saved" : "Downloaded", name, bytes);
+}
+
+void saveTripMap(provider, region).catch(console.error);
+```
+
+The promise resolves when the region is ready. The optional `onProgress(percent, details)` callback receives a percentage from 0 to 100 and a `MapboxOfflineProgress` object. Its fields are `name`, `mapType`, `percentage`, `bytes`, `state` (downloading or complete), `reused` and, when supplied by Mapbox, `completedResourceCount` and `requiredResourceCount`. Percentages reflect resources, which vary in size. Reserve 100% for completion. The result includes the pack `name`, its size in `bytes` as reported by Mapbox and a `reused` flag.
+
+- A complete pack returns `reused: true` immediately without downloading again.
+- Concurrent calls for the same pack share a transfer. Interrupted packs with known progress resume. Android restarts incomplete 3D packs to include elevation after a relaunch. Both cases return `reused: false` on completion.
+- Invalid input, an unreadable pack status or a download error rejects the promise. Fix the issue and call the function again to retry.
+
+To check availability without starting a download, import `getMapboxOfflineRegionStatus` from `react-route-profile/native` and call `await getMapboxOfflineRegionStatus(provider, region)`. The returned `state` is `missing`, `incomplete`, `downloading` or `complete`. Once complete, pass the same region to the map.
+
+```tsx
+<RouteMap provider={{ ...provider, offlineRegion: region }} route={route} mapType={region.mapType} />
+```
+
+Use `offlineRegion` for a single map. It applies camera limits when the displayed preset matches the region. To restrict the picker to saved maps, supply `offlineRegions: [region]` instead.
+
+Pass `bounds`, `minZoom` and `maxZoom` in the second argument. The optional `mapType` defaults to 3D Outdoors. Use longitude for `bounds.west` and `bounds.east`, latitude for `bounds.south` and `bounds.north`, and a `MapboxMapType` preset for `mapType`. Use integer Mapbox zoom levels with `0 ≤ minZoom ≤ maxZoom ≤ 22`. The example includes low zooms for overview tiles. Supply a rectangle within Web Mercator that does not cross the antimeridian. The style, bounds and zoom range determine the pack name. Changing any of them selects a different pack. For direct access through the [offline manager](https://rnmapbox.github.io/docs/components/offlineManager), use `mapboxOfflinePackOptions(region).name`.
+
+### Save and select several styles
+
+Pass the styles to save as the third argument to `downloadMapboxOfflineRegions`. The batch uses only the bounds and zoom levels from the second argument. Omitting the style list downloads 3D Outdoors. The helper downloads each distinct style in sequence and reuses complete packs. Use `mapboxMapTypes` from `react-route-profile/native` to list every preset in your download manager.
+
+The first progress argument is the overall percentage, with equal weight per style. The second includes the individual style’s percentage, zero-based `mapIndex` and `mapCount`. A failure rejects the batch. Rerunning it skips saved styles.
+
+```ts
+import { downloadMapboxOfflineRegions, getDownloadedMapboxRegions } from "react-route-profile/native";
+
+async function prepareTrip() {
+  await downloadMapboxOfflineRegions(provider, region, [
+    MapboxMapType.Outdoors3D, MapboxMapType.SatelliteStreets3D,
+  ], {
+    onProgress(overall, details) {
+      console.log(overall, details.mapType, details.percentage, details.bytes);
+    },
+  });
+  return getDownloadedMapboxRegions(provider, region);
+}
+```
+
+On launch, call `getDownloadedMapboxRegions(provider, region)` directly. It checks completed packs for matching bounds and zoom levels without downloading. Store the result in app state and refresh it after adding or removing packs. Pass a nonempty list in `offlineRegions` to enable saved styles and camera limits. Supply `undefined` or an empty list to leave offline mode. The single `offlineRegion` option remains available for apps managing one pack.
+
+```tsx
+function TripMap({ offline, saved }: {
+  offline: boolean;
+  saved: Awaited<ReturnType<typeof getDownloadedMapboxRegions>>;
+}) {
+  return <RouteMap route={route} showMapTypeControl
+    provider={{ ...provider, offlineRegions: offline ? saved : undefined }}
+    excludedMapTypes={[MapboxMapType.Light, MapboxMapType.Dark]} />;
+}
+```
+
+### Filter the style picker
+
+- Use `excludedMapTypes` to hide individual styles online and offline. The filter leaves the download list and saved data unchanged. To offer only specific styles, [derive the exclusions](README.md#show-only-selected-styles) from `mapboxMapTypes`. For Google Maps, use its own enum, for example `excludedMapTypes={[GoogleMapType.Hybrid, GoogleMapType.None]}`.
+- Pass `mapType` and `onMapTypeChange` to control the selection programmatically. A missing or excluded selection falls back to the first visible style in preset order. If you exclude every available style, the picker disappears and the map still renders the first available preset.
+- If your app renders a standalone `MapTypePicker`, filter its `options` too. For example, use `mapboxMapTypes.filter(({ id }) => !hidden.includes(id))` with the same `hidden` list passed to `RouteMap`.
+
+Pass a React element as `providerSwitch` to `RouteMap` and `MapTypePicker` to show your own provider control above the style list. The [native example](../../example-native/App.tsx) uses the same Mapbox and Google Maps switch in both pickers.
+
+The example uses `appearance={{ mapTypePickerFullscreen: true }}` and passes `offlineOption={{ toggle: true, label, selected, onSelect }}` to the standalone picker or as part of the Mapbox provider for an in-menu switch.
+
+### Remove a saved style
+
+Use the pack name returned by the lookup. Refresh the list after deletion and update the state passed to `offlineRegions`. Removing one pack leaves the other styles available.
+
+```ts
+async function removeStyle(mapType: MapboxMapType) {
+  const saved = await getDownloadedMapboxRegions(provider, region);
+  const pack = saved.find(item => item.mapType === mapType);
+  if (pack) await provider.sdk.offlineManager.deletePack(pack.name);
+  return getDownloadedMapboxRegions(provider, region);
+}
+```
+
+## Configure Google Maps
+
+Leave `provider` unset or pass `"google"` to use Google Maps. In Google Cloud, enable the Maps SDK for each platform where you want Google Maps. Restrict the iOS key to your app's bundle identifier. Restrict the Android key to your package name and the SHA-1 fingerprint of the certificate used to sign that build. Supply the keys to the `react-native-maps` plugin through your Expo build environment and rebuild the development client after changing them. [Expo Google Maps setup](https://docs.expo.dev/versions/latest/sdk/map-view/#deploy-app-with-google-maps)
 
 ```js
 // app.config.js
@@ -57,6 +206,7 @@ If your app already wraps its root in `SafeAreaProvider`, use that provider for 
 
 - The satellite map opens fullscreen by default and extends behind the status bar and bottom system navigation. Controls and the profile stay inside the safe area in portrait and landscape. Pass `defaultFullscreen={false}` to start embedded, or `allowFullscreen={false}` to disable map fullscreen.
 - Tap the map or a waypoint, drag the profile, or use the chart's accessibility actions to select an elevation sample. The compact profile header shows distance, elevation, waypoint, surface, and route details where available. The expanded profile uses the same close control and top-right position as the map.
+- Tap the down chevron beside the profile fullscreen button to hide the chart and keep the header. Tap the up chevron to restore it. You can still open the full profile and return to the minimized header.
 - Profiles with more than ten waypoints scroll horizontally in compact and expanded views. The left elevation axis stays fixed while the cursor moves from the start to the end. The surface and route strips have their own space below the elevation line. Tap a surface strip to read its name and distance range while keeping the current elevation selection.
 - During chart selection, the moving marker stays on the route geometry, including around bends. The camera keeps the current zoom and allows up to 50 meters of lateral offset on short deviations. It recenters on sustained turns and respects the system's Reduce Motion setting.
 - With an `onClose` handler, closing the fullscreen map returns to the host screen. Android Back dismisses the route picker first, then collapses the expanded profile, then closes the map.
@@ -93,7 +243,11 @@ By default, `onSelectRoute(routeId)` closes the picker immediately. To show prog
 | `routePickerBackgroundColor` | Overrides the backdrop behind the host's route picker. |
 | `onRoutePickerDismiss` | Runs when the picker is dismissed without selecting a route. |
 | `appearance` | Overrides native control, profile, and modal colors. |
-| `mapType` | Select a layer supported by `react-native-maps`. Defaults to `satellite`. |
+| `mapType` | Use `MapboxMapType` or `GoogleMapType`. Google’s `Roadmap` uses native `standard`, and `None` hides the basemap. |
+| `showMapTypeControl` | Show the layers button on the map. |
+| `excludedMapTypes` | Hide styles using enum values for the selected provider. |
+| `providerSwitch` | Render your provider control at the top of the style picker. |
+| `onMapTypeChange` | Receive the selected enum value for the active provider. |
 | `userLocation` | Supplies the host app's latest latitude and longitude. |
 | `defaultFullscreen`, `allowFullscreen` | Control the initial fullscreen state and whether fullscreen is available. |
 | `onClose`, `onMapReady` | Handle fullscreen dismissal and map readiness. |
@@ -102,13 +256,13 @@ Use `appearance.controlBackgroundColor` and `appearance.controlTextColor` for th
 
 ## Run the Expo example
 
-The example starts on a tutorial with the library version in the title. The satellite preview extends roughly halfway down the screen on phones and tablets. Tap it or **Open route map** in its bottom-right corner to explore routes **01**, **03**, and **20**. It supplies a sample location on route 01 so simulator users can try the location and recenter controls.
+The example starts on a tutorial with the library version in the title. Tap **Open route map** on the route preview to explore routes **01**, **03**, and **20**. It supplies a sample location on route 01 so simulator users can try the location and recenter controls.
 
-From the repository root, install dependencies and copy the example environment file. Add the Google Maps SDK keys for the platforms you want to run.
+From the repository root, install dependencies and copy the example environment file. For Mapbox, set `EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN`. For Google Maps, build with `GOOGLE_MAPS_IOS_API_KEY` on iOS or `GOOGLE_MAPS_ANDROID_API_KEY` on Android. Configure either provider or both. When running an existing EAS client, only the Mapbox token is read from Metro.
 
 ```sh
 bun install --frozen-lockfile
-cp example-native/.env.example example-native/.env.local
+cp -n example-native/.env.example example-native/.env.local
 bun run build
 ```
 
@@ -130,7 +284,7 @@ bun run example:native
 
 ### EAS development clients
 
-The example uses the **React Route Profile RN Example** EAS project in the `martinus33` account. Add the matching Maps SDK key to the EAS development environment, then run the appropriate script from the repository root with an authorized Expo account. [EAS project](https://expo.dev/accounts/martinus33/projects/react-route-profile-example)
+The example uses the **React Route Profile RN Example** EAS project in the `martinus33` account. In the development environment, set the Mapbox token, the platform’s Google Maps SDK key or both. Then run the appropriate script from the repository root with an authorized Expo account. [EAS project](https://expo.dev/accounts/martinus33/projects/react-route-profile-example)
 
 ```sh
 bun run --cwd example-native eas-build-android-devclient

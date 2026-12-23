@@ -8,7 +8,8 @@
     "react-dom": "19.3.0",
     "react-route-profile": "workspace:*",
     "react-scroll": "^1.9.3",
-    "@rrp/example-route": "workspace:*"
+    "@rrp/example-route": "workspace:*",
+    "mapbox-gl": "3.37.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

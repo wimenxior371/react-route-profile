@@ -1,13 +1,23 @@
+import { availableProviders } from "@rrp/example-route";
 import { useMemo, useState } from "react";
 import ReactDOM from "react-dom/client";
-import { useMapHeader } from "react-route-profile";
+import { GoogleMapType, MapboxMapType, type MapType, useMapHeader } from "react-route-profile";
 import { Element } from "react-scroll";
-import type { PartialTheme } from "react-route-profile";
+import type { MapboxProvider, PartialTheme } from "react-route-profile";
 import { ExampleHeader } from "./ExampleHeader";
 import { ExampleMap } from "./ExampleMap";
 import { Usage } from "./Usage";
 
-const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
+const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim() ?? "";
+
+const mapbox: MapboxProvider = {
+  type: "mapbox",
+  accessToken: import.meta.env.VITE_MAPBOX_ACCESS_TOKEN?.trim() ?? "",
+  fitRoute: true,
+  load: () => import("mapbox-gl"),
+};
+
+const providers = availableProviders(!!mapbox.accessToken, !!apiKey);
 
 const themes: Record<string, PartialTheme> = {
   default: {
@@ -46,6 +56,11 @@ const themes: Record<string, PartialTheme> = {
 };
 
 function App() {
+  const [useMapbox, setUseMapbox] = useState(Boolean(mapbox.accessToken));
+  const [mapboxStyle, setMapboxStyle] = useState<MapType>(MapboxMapType.Outdoors3D);
+  const [googleType, setGoogleType] = useState<MapType>(GoogleMapType.Satellite);
+  const mapType = useMapbox ? mapboxStyle : googleType;
+  const onMapTypeChange = useMapbox ? setMapboxStyle : setGoogleType;
   const [themeKey, setThemeKey] = useState<keyof typeof themes>("default");
   const theme = useMemo(() => themes[themeKey], [themeKey]);
 
@@ -56,13 +71,21 @@ function App() {
       <ExampleHeader
         refHeader={refHeader}
         headerHeight={headerHeight ?? 0}
+        providers={providers}
+        useMapbox={useMapbox}
+        onProviderChange={setUseMapbox}
+        mapStyle={mapType}
+        onStyleChange={onMapTypeChange}
         themeKey={themeKey}
         themeKeys={Object.keys(themes)}
         onThemeChange={(key) => setThemeKey(key as keyof typeof themes)}
       />
 
-      {isHeaderReady ? (
-        <ExampleMap apiKey={apiKey} mapHeight={mapHeight} theme={theme} />
+      {!providers.length ? (
+        <p role="status">Set VITE_MAPBOX_ACCESS_TOKEN or VITE_GOOGLE_MAPS_API_KEY in example/.env.local and restart Vite.</p>
+      ) : isHeaderReady ? (
+        <ExampleMap provider={useMapbox ? mapbox : "google"} mapType={mapType}
+          onMapTypeChange={onMapTypeChange} apiKey={apiKey} mapHeight={mapHeight} theme={theme} />
       ) : null}
 
       <Element name="usage">

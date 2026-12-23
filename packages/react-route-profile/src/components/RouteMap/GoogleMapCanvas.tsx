@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM_HORIZONTAL,
@@ -7,13 +7,16 @@ import {
 import type { PreparedRoute } from "../../prepareRoute";
 import { useTheme } from "../../theme-provider";
 import type { RouteConfig } from "../../types";
-import { buildMarkerIcon } from "../icons/buildMarkerIcon";
+import { useWaypointStyle } from "./useWaypointStyle";
 import { findNearestPointByCoordinates } from "./ElevationChart/utils";
 import styles from "./GoogleMapCanvas.module.css";
 import { HoverStateChangeSource, useHover, type HoverState } from "./HoverContext";
-import "./index.css";
+import { googleMapTypes, type GoogleMapType } from "../../mapTypes";
 
 interface GoogleMapCanvasProps {
+  mapType?: GoogleMapType;
+  standardGoogleControl?: boolean;
+  onGoogleTypeChange?: (type: GoogleMapType) => void;
   route: RouteConfig;
   lines: PreparedRoute["lines"];
   height: number | string;
@@ -30,6 +33,9 @@ export const GoogleMapCanvas = ({
   lines,
   height,
   isHorizontal,
+  mapType,
+  standardGoogleControl = true,
+  onGoogleTypeChange,
   builtInControls,
   fullscreenControl,
   mapRef: hostMapRef,
@@ -44,14 +50,8 @@ export const GoogleMapCanvas = ({
   const mapRef = hostMapRef ?? localMapRef;
   const moveListenerRef = useRef<google.maps.MapsEventListener | null>(null);
   const [points] = lines;
-  const markerIcons = useMemo(
-    () => ({
-      default: buildMarkerIcon(theme.marker.outer, theme.marker.inner),
-      start: buildMarkerIcon(theme.marker.outer, theme.marker.startInner),
-      finish: buildMarkerIcon(theme.marker.outer, theme.marker.finishInner),
-    }),
-    [theme.marker]
-  );
+  const showStandardControl = standardGoogleControl && (builtInControls ?? true);
+  const waypointStyle = useWaypointStyle();
   const center = route.center || DEFAULT_CENTER;
   const zoom =
     (isHorizontal && (route.zoomHorizontal || DEFAULT_ZOOM_HORIZONTAL)) ||
@@ -67,8 +67,8 @@ export const GoogleMapCanvas = ({
     mapRef.current = new window.google.maps.Map(ref.current, {
       center,
       zoom,
-      mapTypeId: window.google.maps.MapTypeId.SATELLITE,
-      mapTypeControl: builtInControls ?? true,
+      mapTypeId: mapType ?? window.google.maps.MapTypeId.SATELLITE,
+      mapTypeControl: showStandardControl,
       mapTypeControlOptions: {
         style: window.google.maps.MapTypeControlStyle.HORIZONTAL_BAR,
         position: window.google.maps.ControlPosition.TOP_LEFT,
@@ -101,9 +101,24 @@ export const GoogleMapCanvas = ({
   }, [center, zoom]);
 
   useEffect(() => {
-    if (builtInControls === undefined && fullscreenControl === undefined) return;
-    mapRef.current?.setOptions({ mapTypeControl: builtInControls, fullscreenControl: fullscreenControl ?? builtInControls });
-  }, [builtInControls, fullscreenControl, mapRef]);
+    mapRef.current?.setOptions({
+      mapTypeControl: showStandardControl,
+      fullscreenControl: fullscreenControl ?? builtInControls ?? true,
+      ...(mapType && { mapTypeId: mapType }),
+    });
+  }, [mapType, showStandardControl, builtInControls, fullscreenControl, mapRef]);
+
+  // Keep controlled selectors in sync with the Google Map / Satellite toolbar.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !showStandardControl || !onGoogleTypeChange) return;
+    const listener = map.addListener("maptypeid_changed", () => {
+      const id = map.getMapTypeId();
+      const style = googleMapTypes.find((option) => option.id === id);
+      if (style && style.id !== mapType) onGoogleTypeChange(style.id);
+    });
+    return () => listener.remove();
+  }, [mapRef, showStandardControl, mapType, onGoogleTypeChange]);
 
   useEffect(() => {
     if (!ref.current || !window.google?.maps) {
@@ -142,35 +157,23 @@ export const GoogleMapCanvas = ({
       const name = feature.getProperty("name") as string;
       const isFirst = feature.getProperty("first") as boolean;
       const isLast = feature.getProperty("last") as boolean;
+      const pin = waypointStyle(isFirst, isLast);
 
       return {
         strokeColor: theme.colors.primaryMuted,
         strokeWeight: theme.map.strokeWeight,
         icon: {
-          url: isFirst
-            ? markerIcons.start
-            : isLast
-              ? markerIcons.finish
-              : markerIcons.default,
-          scaledSize: new window.google.maps.Size(
-            theme.map.markerSize,
-            theme.map.markerSize
-          ),
+          url: pin.url,
+          scaledSize: new window.google.maps.Size(pin.size, pin.size),
           optimized: false,
-          zIndex: isFirst || isLast ? 100 : 10,
+          zIndex: pin.zIndex,
           collisionBehavior:
             window.google?.maps?.CollisionBehavior?.REQUIRED_AND_HIDES_OPTIONAL,
         },
-        label: {
-          className: "rrpMarkerLabel",
-          fontSize: `${theme.map.markerLabelFontSize}px`,
-          fontWeight: theme.map.markerLabelFontWeight,
-          color: theme.colors.accent,
-          text: name,
-        },
+        label: { ...pin.label, text: name },
       };
     });
-  }, [markerIcons, theme]);
+  }, [waypointStyle, theme]);
 
   useEffect(() => {
     const map = mapRef.current;

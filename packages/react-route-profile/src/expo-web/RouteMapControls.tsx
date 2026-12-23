@@ -5,9 +5,10 @@ import styles from "./RouteMap.module.css";
 import type { RouteMapProps, RoutePickerProps } from "./types";
 
 export function RouteMapControls({
-  routeName, picker, pickerOpen, onOpenPicker, onCenter, fullscreen, onToggleFullscreen,
+  routeName, mapTypeControl, picker, pickerOpen, onOpenPicker, onCenter, fullscreen, onToggleFullscreen,
 }: {
   routeName: string;
+  mapTypeControl?: ReactNode;
   picker?: RoutePickerProps & { render?: (props: RoutePickerProps) => ReactNode };
   pickerOpen: boolean;
   onOpenPicker: () => void;
@@ -30,6 +31,7 @@ export function RouteMapControls({
           <span>{routeName}</span><MdExpandMore aria-hidden />
         </button>
       )}
+      {mapTypeControl}
       {fullscreen ? (
         <RouteCloseButton label={routeMap.exitFullscreen} onClose={onToggleFullscreen} />
       ) : (

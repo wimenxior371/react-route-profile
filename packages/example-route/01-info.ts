@@ -2,6 +2,7 @@ import type { RouteConfig, SurfaceType } from "react-route-profile";
 import geoJson from "./01-gpx.json";
 import { route03, route20 } from "./additional-routes";
 
+export { availableProviders } from "./providers";
 export { nativeTutorial, tutorial } from "./tutorial";
 
 export const route01: RouteConfig = {
