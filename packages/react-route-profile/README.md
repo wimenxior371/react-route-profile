@@ -221,4 +221,4 @@ bunx --bun --package react-route-profile fetch-elevation --in ./route.geojson --
 
 Enable the Elevation API for the key. You can set GOOGLE_MAPS_API_KEY in the environment and omit --key. Omit --out to write elevationProfile back to the input file.
 
-The repository contains a [Vite example](https://github.com/webinoo/react-route-profile/tree/main/example) and an [Expo example](https://github.com/webinoo/react-route-profile/tree/main/example-native) that use the same route.
+The repository contains a [Vite example](https://github.com/wimenxior371/react-route-profile/tree/main/example) and an [Expo example](https://github.com/wimenxior371/react-route-profile/tree/main/example-native) that use the same route.
