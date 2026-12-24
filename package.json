@@ -24,5 +24,8 @@
     "happy-dom": "^21.0.4",
     "react": "19.3.0",
     "react-dom": "19.3.0"
+  },
+  "patchedDependencies": {
+    "@rnmapbox/maps@10.3.19": "packages/react-route-profile/patches/@rnmapbox%2Fmaps@10.3.19.patch"
   }
 }

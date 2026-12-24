@@ -4,6 +4,19 @@
 
 Configure either provider independently or use both. The example enables Mapbox when `EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN` and the native Mapbox module are present. It detects the Google Maps key for the current platform in the installed client’s Expo config. A key for one platform never enables Google Maps on the other. With both providers, the example opens in Mapbox and offers a switch on the home screen and in the style picker. With neither configured, setup instructions remain available.
 
+## Route line styles
+
+Open **Map style → Surface textures** in the example to change the line for the selected provider. Without `routeLineStyle`, Google Maps draws a solid blue line and Mapbox draws a textured route. To switch at runtime, pass the current choice to `RouteMap`.
+
+```tsx
+import { RouteLineStyle, RouteMap } from "react-route-profile/native";
+
+<RouteMap route={route} provider={provider}
+  routeLineStyle={showTextures ? RouteLineStyle.Textured : RouteLineStyle.Solid} />
+```
+
+In textured mode, supply `route.surface` ranges in meters. Google Maps uses vector strokes for each surface. Mapbox uses the bundled profile textures. Both show a white centerline on asphalt. See [route line styles](README.md#route-line-styles) for the fallback when a range is missing. Changing the line preserves the profile and works with existing offline regions.
+
 ## Install native dependencies
 
 These are the shared native dependencies for either provider. Installing `react-native-maps` does not require a Google key for a Mapbox-only app.
@@ -36,11 +49,31 @@ Mapbox defaults to **3D Outdoors**. Set `provider.styleURL` to use a custom styl
 
 Use `showMapTypeControl` alone for a layers button that remembers the selection per provider. For a controlled picker, pass `mapType` and `onMapTypeChange` as in the [switching example](README.md#switching-map-styles), importing from `react-route-profile/native`. The selected preset takes precedence over `styleURL`.
 
-Outdoors uses a dark navy route line by default, including in saved regions. Override it with `theme={{ map: { outdoorsRouteColor: "#7c3aed" } }}` without affecting other styles or downloading the region again.
+Use `theme.colors.primaryMuted` to customize the solid line or textured outline. Override the Outdoors and 3D Outdoors line with `theme={{ map: { outdoorsRouteColor: "#7c3aed" } }}` without affecting other styles or downloading the region again.
+
+### Level camera flights over 3D terrain
+
+The native example uses a small patch for `@rnmapbox/maps@10.3.19`. On a tap in either 3D style, the patch temporarily switches Mapbox to sea-level altitude mode. This keeps the camera from following every ridge and valley. Terrain stays visible. The original altitude mode returns when the animation ends or is cancelled. Dragging the profile, manual map gestures, 2D maps and Google Maps keep their usual behavior.
+
+The workspace already registers the patch. Run `bun install` at the workspace root and **rebuild the native development client** for each platform. A JavaScript refresh alone cannot update the native camera bridge.
+
+For an app outside this workspace, pin `@rnmapbox/maps` to `10.3.19`. Copy `patches/@rnmapbox%2Fmaps@10.3.19.patch` from the installed `react-route-profile` package into your app’s root `patches/` directory. Merge this entry into the root `package.json`, run `bun install` and rebuild the app.
+
+```json
+{
+  "patchedDependencies": {
+    "@rnmapbox/maps@10.3.19": "patches/@rnmapbox%2Fmaps@10.3.19.patch"
+  }
+}
+```
+
+An unpatched app can still use the 3D styles. Mapbox will follow terrain during flights. Recheck the patch before changing the native SDK version.
 
 ### 3D terrain
 
 Choose **3D Satellite Streets** (`mapType={MapboxMapType.SatelliteStreets3D}`) or **3D Outdoors** (`mapType={MapboxMapType.Outdoors3D}`). Both use [RasterDemSource](https://rnmapbox.github.io/docs/components/RasterDemSource) and [Terrain](https://rnmapbox.github.io/docs/components/Terrain). The camera starts at a 55° pitch. Terrain height is scaled by 1.5× for visibility. 3D Outdoors adds hillshading beneath the route, with illumination from the northwest. The profile still shows the original route elevations.
+
+In textured mode, 3D Mapbox styles keep the white centerline over sections with no surface data. Solid mode hides all texture and centerline layers while keeping terrain and camera controls.
 
 Use the arrows to turn 30° left or right, or twist the map with two fingers. The compass follows the heading. Tap **N** to restore north-up without changing the center, zoom or tilt. Switching between 3D styles keeps the heading. Choosing a flat Mapbox style resets the heading and tilt.
 
@@ -50,7 +83,7 @@ Both 3D downloads include the [Mapbox Terrain-DEM tileset](https://docs.mapbox.c
 
 ## Offline Mapbox regions
 
-Open **Offline maps → Downloads** in the native example. Each style has its own download for Slovak Paradise, covering all three routes. You can close the list while downloading and follow progress on the home screen. Tap **Manage** to add more styles or remove one.
+With Mapbox selected, open **Map style → Manage offline maps** from the home screen or the route map. Close the manager to return to the style list. You can also open **Offline maps → Downloads** on the home screen. Each style has its own download for Slovak Paradise, covering all three routes. You can close the list while downloading and follow progress on the home screen. Tap **Manage** to add more styles or remove one.
 
 The manager displays estimated pack sizes from measurements of the same area, style and zoom levels. It shows **Size unknown** when there is no sample. The example remembers additional measured sizes during the session. Mapbox can reuse tiles, so a pack’s size can exceed the extra storage or data used. See [Mapbox’s offline sizing guidance](https://docs.mapbox.com/help/troubleshooting/estimating-offline-usage/).
 
@@ -141,11 +174,21 @@ function TripMap({ offline, saved }: {
 
 - Use `excludedMapTypes` to hide individual styles online and offline. The filter leaves the download list and saved data unchanged. To offer only specific styles, [derive the exclusions](README.md#show-only-selected-styles) from `mapboxMapTypes`. For Google Maps, use its own enum, for example `excludedMapTypes={[GoogleMapType.Hybrid, GoogleMapType.None]}`.
 - Pass `mapType` and `onMapTypeChange` to control the selection programmatically. A missing or excluded selection falls back to the first visible style in preset order. If you exclude every available style, the picker disappears and the map still renders the first available preset.
-- If your app renders a standalone `MapTypePicker`, filter its `options` too. For example, use `mapboxMapTypes.filter(({ id }) => !hidden.includes(id))` with the same `hidden` list passed to `RouteMap`.
+- If your app renders its own standalone picker, filter its `options` too. For example, use `mapboxMapTypes.filter(({ id }) => !hidden.includes(id))` with the same `hidden` list passed to `RouteMap`.
 
-Pass a React element as `providerSwitch` to `RouteMap` and `MapTypePicker` to show your own provider control above the style list. The [native example](../../example-native/App.tsx) uses the same Mapbox and Google Maps switch in both pickers.
+Use `showMapTypeControl` with `renderMapTypePicker` to open your own dialog from the layers button. The callback receives `options` filtered for saved styles and exclusions, `current`, `select(id)` and `onDismiss()`. Selecting a style closes the picker. Your app owns the modal, layout and provider switch. See the [native example](../../example-native/MapStylePicker.tsx).
 
-The example uses `appearance={{ mapTypePickerFullscreen: true }}` and passes `offlineOption={{ toggle: true, label, selected, onSelect }}` to the standalone picker or as part of the Mapbox provider for an in-menu switch.
+Without a renderer, the layers button toggles an inline style list. The example owns its modal, provider controls, and offline switch. When migrating from 1.0.6, replace `MapTypePicker`, `OfflineModeSwitch`, `providerSwitch`, `offlineOption` and `appearance.mapTypePickerFullscreen` with app UI.
+
+The map, profile and route picker expand inside their container by default. To cover the device window, import `Modal` from `react-native` and pass `OverlayComponent={Modal}`. You can supply a wrapper that accepts React Native `ModalProps` to customize presentation.
+
+```tsx
+import { Modal } from "react-native";
+import { RouteMap } from "react-route-profile/native";
+
+<RouteMap route={route} provider={provider} OverlayComponent={Modal} showMapTypeControl
+  renderMapTypePicker={(props) => <MyMapStylePicker {...props} />} />
+```
 
 ### Remove a saved style
 
@@ -184,7 +227,7 @@ Use the same `RouteConfig` as the web entry point. Supply a GeoJSON FeatureColle
 
 ```tsx
 import { useState } from "react";
-import { Button } from "react-native";
+import { Button, Modal } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { RouteMap, type RouteConfig } from "react-route-profile/native";
 
@@ -194,7 +237,7 @@ export function RouteScreen({ route }: { route: RouteConfig }) {
   return (
     <SafeAreaProvider>
       <Button title="Open route map" onPress={() => setOpen(true)} />
-      {open && <RouteMap route={route} onClose={() => setOpen(false)} />}
+      {open && <RouteMap OverlayComponent={Modal} route={route} onClose={() => setOpen(false)} />}
     </SafeAreaProvider>
   );
 }
@@ -204,11 +247,12 @@ If your app already wraps its root in `SafeAreaProvider`, use that provider for 
 
 ## Map, controls, and elevation profile
 
-- The satellite map opens fullscreen by default and extends behind the status bar and bottom system navigation. Controls and the profile stay inside the safe area in portrait and landscape. Pass `defaultFullscreen={false}` to start embedded, or `allowFullscreen={false}` to disable map fullscreen.
-- Tap the map or a waypoint, drag the profile, or use the chart's accessibility actions to select an elevation sample. The compact profile header shows distance, elevation, waypoint, surface, and route details where available. The expanded profile uses the same close control and top-right position as the map.
+- With React Native’s Modal as the host, the map opens fullscreen by default and extends behind the status bar and bottom system navigation. Controls and the profile stay inside the safe area in portrait and landscape. Pass `defaultFullscreen={false}` to start embedded, or `allowFullscreen={false}` to disable map fullscreen.
+- Tap the profile, map or a waypoint to fly to a new selection. With **A** enabled the camera turns toward the route during the flight. Mapbox 3D keeps the current zoom and pitch. Only horizontal distance and the turn angle affect flight duration. The camera ignores all route elevations. See [level camera flights](#level-camera-flights-over-3d-terrain) for the native patch that also disables terrain following during the glide. Reduce Motion skips the flight.
+- Drag the profile or use the chart’s accessibility actions to preview the route. The compact profile header shows distance, elevation, waypoint, surface, and route details where available. The expanded profile uses the same close control and top-right position as the map.
 - Tap the down chevron beside the profile fullscreen button to hide the chart and keep the header. Tap the up chevron to restore it. You can still open the full profile and return to the minimized header.
 - Profiles with more than ten waypoints scroll horizontally in compact and expanded views. The left elevation axis stays fixed while the cursor moves from the start to the end. The surface and route strips have their own space below the elevation line. Tap a surface strip to read its name and distance range while keeping the current elevation selection.
-- During chart selection, the moving marker stays on the route geometry, including around bends. The camera keeps the current zoom and allows up to 50 meters of lateral offset on short deviations. It recenters on sustained turns and respects the system's Reduce Motion setting.
+- While dragging the chart, the moving marker stays on the route geometry, including around bends. The camera keeps the current zoom and allows up to 50 meters of lateral offset on short deviations. It recenters on sustained turns and respects the system's Reduce Motion setting. The camera ignores shifts of up to 1.5 m and automatic heading changes of up to 5.4° while the marker keeps moving. Both thresholds are measured from the last camera update, so small movements accumulate.
 - With an `onClose` handler, closing the fullscreen map returns to the host screen. Android Back dismisses the route picker first, then collapses the expanded profile, then closes the map.
 
 ### Current location
@@ -223,6 +267,7 @@ By default, `onSelectRoute(routeId)` closes the picker immediately. To show prog
 
 ```tsx
 <RouteMap
+  OverlayComponent={Modal}
   routes={myRoutes}
   renderRoutePicker={(props) => <MyRoutePicker {...props} />}
   userLocation={location}
@@ -246,7 +291,8 @@ By default, `onSelectRoute(routeId)` closes the picker immediately. To show prog
 | `mapType` | Use `MapboxMapType` or `GoogleMapType`. Google’s `Roadmap` uses native `standard`, and `None` hides the basemap. |
 | `showMapTypeControl` | Show the layers button on the map. |
 | `excludedMapTypes` | Hide styles using enum values for the selected provider. |
-| `providerSwitch` | Render your provider control at the top of the style picker. |
+| `renderMapTypePicker` | Render a custom style picker with the filtered options, current style, select and dismiss callbacks. |
+| `OverlayComponent` | Optional fullscreen host. Pass React Native’s `Modal` for window-level presentation. |
 | `onMapTypeChange` | Receive the selected enum value for the active provider. |
 | `userLocation` | Supplies the host app's latest latitude and longitude. |
 | `defaultFullscreen`, `allowFullscreen` | Control the initial fullscreen state and whether fullscreen is available. |

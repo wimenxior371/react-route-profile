@@ -1,6 +1,5 @@
 export { RouteMap, type RouteMapProps, type RoutePickerProps } from "./RouteMap";
-export { RoutePickerDialog } from "./RouteMapControls";
-export { MapboxMapType, GoogleMapType, mapboxMapTypes, googleMapTypes, type WebMapType as MapType } from "../mapTypes";
+export { MapboxMapType, GoogleMapType, RouteLineStyle, mapboxMapTypes, googleMapTypes, type WebMapType as MapType } from "../mapTypes";
 export type { RouteMapLang } from "../i18n";
 export { useMapHeader } from "../hooks/useMapHeader";
 export { theme } from "../theme";

@@ -1,8 +1,8 @@
-import { useEffect, useRef, type PropsWithChildren, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { MdExpandMore, MdFullscreen, MdMyLocation } from "react-icons/md";
 import { useI18n } from "../i18n";
 import styles from "./RouteMap.module.css";
-import type { RouteMapProps, RoutePickerProps } from "./types";
+import type { RoutePickerProps } from "./types";
 
 export function RouteMapControls({
   routeName, mapTypeControl, picker, pickerOpen, onOpenPicker, onCenter, fullscreen, onToggleFullscreen,
@@ -17,6 +17,7 @@ export function RouteMapControls({
   onToggleFullscreen: () => void;
 }) {
   const { routeMap } = useI18n();
+  const trigger = useRef<HTMLButtonElement>(null);
 
   return (
     <div className={styles.rrpMapControls}>
@@ -27,7 +28,7 @@ export function RouteMapControls({
       )}
       {picker && (
         <button type="button" className={styles.rrpRouteSelect} aria-label={routeMap.chooseRoute}
-          aria-haspopup="dialog" aria-expanded={pickerOpen} onClick={onOpenPicker}>
+          ref={trigger} aria-expanded={pickerOpen} onClick={onOpenPicker}>
           <span>{routeName}</span><MdExpandMore aria-hidden />
         </button>
       )}
@@ -39,7 +40,9 @@ export function RouteMapControls({
           <MdFullscreen aria-hidden />
         </button>
       )}
-      {picker && pickerOpen && <RouteMapPicker {...picker} />}
+      {picker && pickerOpen && (picker.render ? picker.render(picker) : (
+        <RouteList {...picker} onDismiss={() => { picker.onDismiss(); trigger.current?.focus(); }} />
+      ))}
     </div>
   );
 }
@@ -54,49 +57,27 @@ export function RouteCloseButton({ label, onClose }: { label: string; onClose: (
   );
 }
 
-export function RoutePickerDialog({ children, label, onDismiss, colorScheme }: PropsWithChildren<{
-  label: string;
-  onDismiss: () => void;
-  colorScheme?: RouteMapProps["colorScheme"];
-}>) {
-  const dialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const modal = dialog.current;
-    modal?.showModal();
-    modal?.querySelector('[data-rrp-default-option][aria-checked="true"]')?.scrollIntoView({ block: "center" });
-    return () => { modal?.close(); };
-  }, []);
-
-  return (
-    <dialog ref={dialog} className={styles.rrpRouteDialog} aria-label={label} data-color-scheme={colorScheme}
-      onCancel={(event) => { event.preventDefault(); onDismiss(); }}>
-      {children}
-    </dialog>
-  );
-}
-
-function RouteMapPicker({ render, ...picker }: RoutePickerProps & {
-  render?: (props: RoutePickerProps) => ReactNode;
-}) {
+function RouteList({ routes, selectedRouteId, onSelectRoute, onDismiss }: RoutePickerProps) {
   const { routeMap } = useI18n();
-
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const selected = list.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]');
+    selected?.focus({ preventScroll: true });
+    selected?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
-    <RoutePickerDialog label={routeMap.chooseRoute} onDismiss={picker.onDismiss}>
-      {render ? render(picker) : (
-        <div className={styles.rrpDefaultRoutePicker}>
-          <div className={styles.rrpRouteDialogHeader}>
-            <strong>{routeMap.chooseRoute}</strong>
-            <RouteCloseButton label={routeMap.closeRoutePicker} onClose={picker.onDismiss} />
-          </div>
-          <div role="radiogroup" aria-label={routeMap.chooseRoute} className={styles.rrpRouteOptions}>
-            {picker.routes.map(({ id, name }) => (
-              <button type="button" role="radio" aria-checked={id === picker.selectedRouteId}
-                data-rrp-default-option="" key={id} onClick={() => picker.onSelectRoute(id)}>{name}</button>
-            ))}
-          </div>
-        </div>
-      )}
-    </RoutePickerDialog>
+    <div className={styles.rrpDefaultRoutePicker} ref={list}
+      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onDismiss(); } }}>
+      <div className={styles.rrpRouteHeader}>
+        <strong>{routeMap.chooseRoute}</strong>
+        <RouteCloseButton label={routeMap.closeRoutePicker} onClose={onDismiss} />
+      </div>
+      <div role="radiogroup" aria-label={routeMap.chooseRoute} className={styles.rrpRouteOptions}>
+        {routes.map(({ id, name }) => (
+          <button type="button" role="radio" aria-checked={id === selectedRouteId} key={id}
+            onClick={() => onSelectRoute(id)}>{name}</button>
+        ))}
+      </div>
+    </div>
   );
 }

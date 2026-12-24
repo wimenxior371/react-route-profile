@@ -53,7 +53,7 @@ const WebUsage = () => (
       <h3>Overview</h3>
       <p>
         Explore the same route and interactive elevation profile with Mapbox or Google Maps.
-        Only configured providers appear. With both keys, the example opens in Mapbox and you can switch under Map. Choose a basemap under Style. Theme changes the route and elevation profile colors.
+        Only configured providers appear. With both keys, the example opens in Mapbox and you can switch under Map. Choose a basemap under Style and a line under Route line. Theme changes the route and elevation profile colors.
         Use the chevron beside the profile fullscreen button to hide or restore the chart.
       </p>
     </section>
@@ -73,6 +73,10 @@ const WebUsage = () => (
         Toggle <strong>A</strong> to face the next 1.5 km as you explore the profile or click on the route.
         A manual rotation or north reset turns automatic heading off.
       </p>
+      <p>
+        All Mapbox styles use a dark navy route outline by default. Supply <code>route.surface</code> with
+        distance ranges in meters to show the profile textures on the map. Asphalt has a white centerline.
+      </p>
       <h4>Google Maps</h4>
       <p>Enable the Maps JavaScript API and set <code>VITE_GOOGLE_MAPS_API_KEY</code>. No Mapbox token is needed.
         Leave out <code>showMapTypeControl</code> for Google’s standard control, or pass it to use the layers picker.</p>
@@ -82,6 +86,17 @@ const WebUsage = () => (
 const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
 
 <RouteMap apiKey={apiKey} route={myRoute} mapType={GoogleMapType.Terrain} lang="en" />`}</code></pre>
+      <h4>Route line</h4>
+      <p>
+        Omit <code>routeLineStyle</code> for solid blue on Google Maps and surface textures on Mapbox.
+        Try both in the <strong>Route line</strong> menu. Google Maps draws vector patterns for the same
+        surface ranges that Mapbox fills with images. Changing the line leaves the elevation profile intact.
+        On Expo web, import the enum and component from <code>react-route-profile/expo-web</code>.
+      </p>
+      <pre className={styles.codeBlock}><code>{`import { RouteLineStyle, RouteMap } from "react-route-profile";
+
+<RouteMap route={myRoute} apiKey={apiKey} routeLineStyle={RouteLineStyle.Textured} />;
+<RouteMap route={myRoute} provider={provider} routeLineStyle={RouteLineStyle.Solid} />;`}</code></pre>
       <h4>Choose which styles to show</h4>
       <p>
         Use <code>excludedMapTypes</code> with the active provider’s enum. The Mapbox example above hides
@@ -259,6 +274,11 @@ const myTheme: Theme = {
             <td>Omit for Google Maps or pass a Mapbox provider. Supply credentials only for the selected provider.</td>
           </tr>
           <tr>
+            <td>routeLineStyle?</td>
+            <td>RouteLineStyle</td>
+            <td>Defaults to Solid on Google Maps and Textured on Mapbox.</td>
+          </tr>
+          <tr>
             <td>mapType?</td>
             <td>MapboxMapType or GoogleMapType</td>
             <td>Choose a preset for the active provider. A Mapbox preset overrides provider.styleURL.</td>
@@ -366,9 +386,11 @@ const nativeProps = [
   ["style?", "StyleProp<ViewStyle>", "Style overrides for the map container."],
   ["theme?", "PartialTheme", "Override map, marker, and profile styling."],
   ["lang?", '"de" | "en" | "sk"', "Language for the built-in labels."],
+  ["routeLineStyle?", "RouteLineStyle", "Defaults to Solid on Google Maps and Textured on Mapbox."],
   ["mapType?", "MapboxMapType or GoogleMapType", "Choose a preset for the active provider."],
   ["excludedMapTypes?", "MapboxMapType[] or GoogleMapType[]", "Hide styles in the active provider’s picker."],
-  ["providerSwitch?", "ReactNode", "Show your map provider switch above the native style list."],
+  ["renderMapTypePicker?", "(props: MapTypePickerProps) => ReactNode", "Supply a style picker with your own provider switch and offline actions."],
+  ["OverlayComponent?", "ComponentType<ModalProps>", "Pass React Native’s Modal for window-level fullscreen presentation."],
   ["showMapTypeControl?", "boolean", "Show the layers button."],
   ["onMapTypeChange?", "Function", "Receive the selected map type."],
   ["userLocation?", "{ latitude: number; longitude: number } | null", "Show the user marker and a center button that resets route selection to the location or the closest point on the route."],
@@ -382,14 +404,14 @@ const expoBuildPage = "https://expo.dev/accounts/martinus33/projects/react-route
 const devClientBuilds = [
   {
     title: "Android",
-    id: "fa65d2a6-778d-4c75-a4ac-d499c20ccaef",
+    id: "3b1bdcbf-7091-4adb-8a6c-a72dac7ec2f6",
     qr: androidQr,
     action: "Open Android install page",
     description: "Install the APK on a compatible Android phone, tablet, or emulator.",
   },
   {
     title: "iOS Simulator",
-    id: "e9f744af-f2c2-4c9d-9e3c-64d2c58bdf50",
+    id: "e1c45b54-bfce-4a0c-a43d-2795aca53226",
     qr: iosSimulatorQr,
     action: "Open iOS simulator build",
     description: "Open the build on your Mac and use Expo Orbit to install it on an iPhone or iPad simulator. This build runs only in the simulator.",
@@ -540,7 +562,7 @@ const SharedApi = () => (
           <tr>
             <td>surface?</td>
             <td>{`Array<{ segment: [number, number]; type: SurfaceType }>`}</td>
-            <td>Optional surface segments for the strip.</td>
+            <td>Distance ranges in meters for the profile strip and textured route line.</td>
           </tr>
           <tr>
             <td>routes?</td>
@@ -568,7 +590,7 @@ const SharedApi = () => (
           <tr>
             <td>colors?.primaryMuted?</td>
             <td>string</td>
-            <td>Softer variant of the primary.</td>
+            <td>Color of the solid line or textured outline.</td>
           </tr>
           <tr>
             <td>colors?.accent?</td>

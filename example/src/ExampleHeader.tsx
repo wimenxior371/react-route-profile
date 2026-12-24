@@ -1,5 +1,5 @@
 import { tutorial } from "@rrp/example-route";
-import { googleMapTypes, mapboxMapTypes, type MapType } from "react-route-profile";
+import { RouteLineStyle, googleMapTypes, mapboxMapTypes, type MapType } from "react-route-profile";
 import type { Ref } from "react";
 import { Link } from "react-scroll";
 import { version } from "../../packages/react-route-profile/package.json";
@@ -12,6 +12,8 @@ interface ExampleHeaderProps {
   useMapbox: boolean;
   onProviderChange: (useMapbox: boolean) => void;
   mapStyle: MapType;
+  routeLineStyle: RouteLineStyle;
+  onLineStyleChange: (style: RouteLineStyle) => void;
   onStyleChange: (id: MapType) => void;
   themeKey: string;
   themeKeys: string[];
@@ -25,6 +27,8 @@ export const ExampleHeader = ({
   useMapbox,
   onProviderChange,
   mapStyle,
+  routeLineStyle,
+  onLineStyleChange,
   onStyleChange,
   themeKey,
   themeKeys,
@@ -61,6 +65,16 @@ export const ExampleHeader = ({
                 <select id="style-select" aria-label="Map style" className={styles.themeSelect}
                   value={mapStyle} onChange={(event) => onStyleChange(options[event.target.selectedIndex].id)}>
                   {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
+            )}
+            {!!providers.length && (
+              <label className={styles.themeLabel}>
+                Route line
+                <select aria-label="Route line" className={styles.themeSelect} value={routeLineStyle}
+                  onChange={(event) => onLineStyleChange(event.target.value as RouteLineStyle)}>
+                  <option value={RouteLineStyle.Solid}>Solid</option>
+                  <option value={RouteLineStyle.Textured}>Textured</option>
                 </select>
               </label>
             )}

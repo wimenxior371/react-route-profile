@@ -15,6 +15,10 @@ Use the Bun version pinned in the root package manifest. Install once from the r
 
 Coverage includes every executable library and CLI source file. The combined line and function coverage must each reach 90%. The LCOV report is in coverage/lcov.info. The automated suites use controlled map and Elevation API responses.
 
+### Route line
+
+Google Maps starts with a solid blue line and Mapbox starts with surface textures. Change **Route line** in the web example or **Map style → Surface textures** in the native example. Both examples remember each provider’s choice separately during the session. See [route line styles](packages/react-route-profile/README.md#route-line-styles) for the `routeLineStyle` prop.
+
 ### 3D example
 
 Mapbox opens in **3D Outdoors** on web and native. Choose **3D Satellite Streets** for imagery. Use the curved arrows to turn 30° at a time. Tap **N** to put north back at the top. Toggle **A** to face the next 1.5 km as you move along the profile. On iOS and Android, downloading either style includes its elevation tiles.
@@ -123,7 +127,7 @@ Scan or click a QR code to open the Expo development build for your simulator or
 
 | Android emulator | iOS Simulator |
 | :---: | :---: |
-| <a href="https://expo.dev/accounts/martinus33/projects/react-route-profile-example/builds/fa65d2a6-778d-4c75-a4ac-d499c20ccaef"><img src="example/src/assets/android-dev-client-qr.png" width="160" alt="QR code for the Android development client"></a> | <a href="https://expo.dev/accounts/martinus33/projects/react-route-profile-example/builds/e9f744af-f2c2-4c9d-9e3c-64d2c58bdf50"><img src="example/src/assets/ios-simulator-dev-client-qr.png" width="160" alt="QR code for the iOS Simulator development client"></a> |
+| <a href="https://expo.dev/accounts/martinus33/projects/react-route-profile-example/builds/3b1bdcbf-7091-4adb-8a6c-a72dac7ec2f6"><img src="example/src/assets/android-dev-client-qr.png" width="160" alt="QR code for the Android development client"></a> | <a href="https://expo.dev/accounts/martinus33/projects/react-route-profile-example/builds/e1c45b54-bfce-4a0c-a43d-2795aca53226"><img src="example/src/assets/ios-simulator-dev-client-qr.png" width="160" alt="QR code for the iOS Simulator development client"></a> |
 
 To build your own client, set the public native Mapbox token, the platform’s Google Maps SDK key or both in your EAS development environment. Authenticate with EAS and run the scripts from the repository root.
 

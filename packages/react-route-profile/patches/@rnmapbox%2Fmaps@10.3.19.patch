@@ -1,0 +1,180 @@
+diff --git a/android/src/main/java/com/rnmapbox/rnmbx/components/camera/CameraStop.kt b/android/src/main/java/com/rnmapbox/rnmbx/components/camera/CameraStop.kt
+index 5e6a23385254c719a9c154f8efb18612d126f52f..081dc851f74301ee507aa1f1e8ed7505e036301b 100644
+--- a/android/src/main/java/com/rnmapbox/rnmbx/components/camera/CameraStop.kt
++++ b/android/src/main/java/com/rnmapbox/rnmbx/components/camera/CameraStop.kt
+@@ -27,6 +27,7 @@ class CameraStop {
+     private var mPaddingBottom: Int? = null
+     private var mPaddingTop: Int? = null
+ 
++    private var levelFlight = false
+     private var mMode = CameraMode.EASE
+     private var mDuration = 2000
+     private var mCallback: Animator.AnimatorListener? = null
+@@ -143,7 +144,7 @@ class CameraStop {
+             builder.padding(boundsCamera.padding)
+         }
+ 
+-        return CameraUpdateItem(map, builder.build(), mDuration, mCallback, mMode)
++        return CameraUpdateItem(map, builder.build(), mDuration, mCallback, mMode, levelFlight)
+     }
+ 
+     companion object {
+@@ -154,6 +155,7 @@ class CameraStop {
+             callback: Animator.AnimatorListener?
+         ): CameraStop {
+             val stop = CameraStop()
++            stop.levelFlight = readableMap.hasKey("levelFlight") && readableMap.getBoolean("levelFlight")
+ 
+             if (readableMap.hasKey("pitch")) {
+                 stop.setTilt(readableMap.getDouble("pitch"))
+diff --git a/android/src/main/java/com/rnmapbox/rnmbx/components/camera/CameraUpdateItem.kt b/android/src/main/java/com/rnmapbox/rnmbx/components/camera/CameraUpdateItem.kt
+index 6efbb56efa8909a3a93a407524e8776ad516dac7..087079f69b0c692f0bbf770e1bddf279eddbc6e4 100644
+--- a/android/src/main/java/com/rnmapbox/rnmbx/components/camera/CameraUpdateItem.kt
++++ b/android/src/main/java/com/rnmapbox/rnmbx/components/camera/CameraUpdateItem.kt
+@@ -4,6 +4,7 @@ import android.animation.Animator
+ import android.animation.ValueAnimator
+ import com.mapbox.maps.plugin.animation.MapAnimationOptions
+ import com.mapbox.maps.MapboxMap
++import com.mapbox.maps.MapCenterAltitudeMode
+ import com.mapbox.maps.plugin.animation.CameraAnimationsPlugin
+ import com.rnmapbox.rnmbx.components.camera.CameraStop
+ import com.rnmapbox.rnmbx.components.camera.RNMBXCamera
+@@ -36,7 +37,8 @@ class CameraUpdateItem(
+     private val mCameraUpdate: CameraOptions,
+     val duration: Int,
+     private val mCallback: Animator.AnimatorListener?,
+-    @param:CameraMode.Mode private val mCameraMode: Int
++    @param:CameraMode.Mode private val mCameraMode: Int,
++    private val levelFlight: Boolean = false
+ ) : RunnableFuture<Void?> {
+     private var isCameraActionFinished = false
+     private var isCameraActionCancelled = false
+@@ -52,19 +54,34 @@ class CameraUpdateItem(
+ 
+     override fun run() {
+         val callback: Animator.AnimatorListener = object : Animator.AnimatorListener {
++            private var previous: MapCenterAltitudeMode? = null
++
++            private fun restoreAltitudeMode() {
++                previous?.let { mMap.get()?.setCenterAltitudeMode(it) }
++                previous = null
++            }
++
+             override fun onAnimationStart(animator: Animator) {
++                if (levelFlight && duration > 0 && mCameraMode == CameraMode.EASE) {
++                    mMap.get()?.let {
++                        previous = it.getCenterAltitudeMode()
++                        it.setCenterAltitudeMode(MapCenterAltitudeMode.SEA)
++                    }
++                }
+                 isCameraActionCancelled = false
+                 isCameraActionFinished = false
+                 mCallback?.onAnimationStart(animator)
+             }
+ 
+             override fun onAnimationEnd(animator: Animator) {
++                restoreAltitudeMode()
+                 isCameraActionCancelled = false
+                 isCameraActionFinished = true
+                 mCallback?.onAnimationEnd(animator)
+             }
+ 
+             override fun onAnimationCancel(animator: Animator) {
++                restoreAltitudeMode()
+                 isCameraActionCancelled = true
+                 isCameraActionFinished = false
+                 mCallback?.onAnimationCancel(animator)
+diff --git a/ios/RNMBX/RNMBXCamera.swift b/ios/RNMBX/RNMBXCamera.swift
+index 2f06609b5f493de27f7e997a7d5ac42fb447d880..87f18815f403aed2712573fd2a11dd0a840e03b8 100644
+--- a/ios/RNMBX/RNMBXCamera.swift
++++ b/ios/RNMBX/RNMBXCamera.swift
+@@ -80,6 +80,7 @@ struct CameraUpdateItem {
+   var camera: CameraOptions
+   var mode: CameraMode
+   var duration: TimeInterval?
++  var levelFlight: Bool
+   
+   func execute(map: RNMBXMapView, cameraAnimator: inout BasicCameraAnimator?) {
+     logged("CameraUpdateItem.execute") {
+@@ -98,7 +99,17 @@ struct CameraUpdateItem {
+       case .flight:
+         map.mapView.camera.fly(to: camera, duration: duration)
+       case .ease:
+-        map.mapView.camera.ease(to: camera, duration: duration ?? 0, curve: .easeInOut, completion: nil)
++        if levelFlight, let duration = duration, duration > 0, let mapboxMap = map.mapboxMap {
++          // Finish an interrupted flight before saving the original altitude mode.
++          map.mapView.camera.cancelAnimations()
++          let previous = mapboxMap.centerAltitudeMode
++          mapboxMap.centerAltitudeMode = .sea
++          map.mapView.camera.ease(to: camera, duration: duration, curve: .easeInOut) { [weak mapboxMap] _ in
++            mapboxMap?.centerAltitudeMode = previous
++          }
++        } else {
++          map.mapView.camera.ease(to: camera, duration: duration ?? 0, curve: .easeInOut, completion: nil)
++        }
+       case .linear:
+         map.mapView.camera.ease(to: camera, duration: duration ?? 0, curve: .linear, completion: nil)
+       default:
+@@ -589,7 +600,8 @@ open class RNMBXCamera : RNMBXMapAndMapViewComponentBase {
+     return CameraUpdateItem(
+       camera: camera,
+       mode: mode,
+-      duration: duration
++      duration: duration,
++      levelFlight: stop["levelFlight"] as? Bool ?? false
+     )
+   }
+   
+diff --git a/lib/module/components/Camera.js b/lib/module/components/Camera.js
+index da6b273215f41d316fdb1d638ede2de5c73384a1..1fddfd78dbd850a2a0ac7fe8bb217413ef249c48 100644
+--- a/lib/module/components/Camera.js
++++ b/lib/module/components/Camera.js
+@@ -98,6 +98,7 @@ export const Camera = /*#__PURE__*/memo(/*#__PURE__*/forwardRef((props, ref) =>
+     const _nativeStop = {};
+     if (stop.pitch !== undefined) _nativeStop.pitch = stop.pitch;
+     if (stop.heading !== undefined) _nativeStop.heading = stop.heading;
++    if (stop.levelFlight) _nativeStop.levelFlight = true;
+     if (stop.zoomLevel !== undefined) _nativeStop.zoom = stop.zoomLevel;
+     if (stop.animationMode !== undefined) _nativeStop.mode = nativeAnimationMode(stop.animationMode);
+     if (stop.animationDuration !== undefined) _nativeStop.duration = stop.animationDuration;
+diff --git a/lib/typescript/src/components/Camera.d.ts b/lib/typescript/src/components/Camera.d.ts
+index e097863ed81464c2b12e9aa61b001c24643cb388..ce1bd856e182274c34f45e8a80920ea20530a355 100644
+--- a/lib/typescript/src/components/Camera.d.ts
++++ b/lib/typescript/src/components/Camera.d.ts
+@@ -38,6 +38,7 @@ export interface CameraRef {
+     }) => void;
+ }
+ export type CameraStop = {
++    levelFlight?: boolean;
+     /** Allows static check of the data type. For internal use only. */
+     readonly type?: 'CameraStop';
+     /** The location on which the map should center. */
+diff --git a/src/components/Camera.tsx b/src/components/Camera.tsx
+index e092368343c46f7a9c0872fcd165df745ba72b15..37183c3c35e69325892f548d5145c792fb00d382 100644
+--- a/src/components/Camera.tsx
++++ b/src/components/Camera.tsx
+@@ -82,6 +82,7 @@ interface NativeCameraProps extends CameraFollowConfig {
+ }
+ 
+ interface NativeCameraStop {
++  levelFlight?: boolean;
+   centerCoordinate?: string;
+   bounds?: string;
+   heading?: number;
+@@ -134,6 +135,8 @@ export interface CameraRef {
+ }
+ 
+ export type CameraStop = {
++  /** Ignore changes in terrain height during this easeTo animation. */
++  levelFlight?: boolean;
+   /** Allows static check of the data type. For internal use only. */
+   readonly type?: 'CameraStop';
+   /** The location on which the map should center. */
+@@ -320,6 +323,7 @@ export const Camera = memo(
+ 
+           if (stop.pitch !== undefined) _nativeStop.pitch = stop.pitch;
+           if (stop.heading !== undefined) _nativeStop.heading = stop.heading;
++          if (stop.levelFlight) _nativeStop.levelFlight = true;
+           if (stop.zoomLevel !== undefined) _nativeStop.zoom = stop.zoomLevel;
+           if (stop.animationMode !== undefined)
+             _nativeStop.mode = nativeAnimationMode(stop.animationMode);

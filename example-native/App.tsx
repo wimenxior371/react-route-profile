@@ -1,15 +1,16 @@
 import { requireOptionalNativeModule } from "expo";
 import { availableProviders, exampleRoutes, nativeTutorial, sampleLocation, tutorial } from "@rrp/example-route";
 import { useState } from "react";
-import { Image, NativeModules, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Modal, NativeModules, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  GoogleMapType, googleMapTypes, MapboxMapType, MapTypePicker, RouteMap,
+  GoogleMapType, googleMapTypes, MapboxMapType, RouteLineStyle, RouteMap,
   type MapType, type MapboxProvider,
 } from "react-route-profile/native";
 import { version } from "../packages/react-route-profile/package.json";
 import { hasGoogleMaps } from "./googleConfig";
 import { OfflineMap, useOfflineMap } from "./OfflineMap";
+import { MapStylePicker } from "./MapStylePicker";
 import { RoutePicker } from "./RoutePicker";
 
 const token = process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN?.trim();
@@ -26,19 +27,26 @@ const landscapeRoutePreview = require("./assets/route-preview-landscape.jpg");
 
 export default function App() {
   const [useMapbox, setUseMapbox] = useState(Boolean(mapbox));
+  const [stylesOpen, setStylesOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [mapboxStyle, setMapboxStyle] = useState(MapboxMapType.Outdoors3D);
   const [googleType, setGoogleType] = useState<GoogleMapType>(GoogleMapType.Satellite);
   const offline = useOfflineMap(mapbox, mapboxStyle);
-  const offlineOption = useMapbox ? offline.option : undefined;
   const provider = useMapbox && mapbox
-    ? { ...mapbox, offlineOption, offlineRegions: offline.enabled ? offline.saved : undefined }
+    ? { ...mapbox, offlineRegions: offline.enabled ? offline.saved : undefined }
     : "google";
+  const [lineStyles, setLineStyles] = useState({ google: RouteLineStyle.Solid, mapbox: RouteLineStyle.Textured });
+  const providerKey = useMapbox ? "mapbox" : "google";
+  const routeLineStyle = lineStyles[providerKey];
+  function onLineStyleChange(style: RouteLineStyle) {
+    setLineStyles(previous => ({ ...previous, [providerKey]: style }));
+  }
   const mapType = useMapbox ? offline.current.id : googleType;
   function onMapTypeChange(type: MapType) {
     if (useMapbox) setMapboxStyle(type as MapboxMapType);
     else setGoogleType(type as GoogleMapType);
   }
+  const lineControl = { routeLineStyle, onLineStyleChange };
   const options = useMapbox ? offline.options : googleMapTypes;
   const providerSwitch = providers.length === 2 ? (
     <View style={styles.providers} accessibilityRole="radiogroup" accessibilityLabel="Map provider">
@@ -65,8 +73,13 @@ export default function App() {
             {providers.length ? (
               <>
                 {providerSwitch ?? <Text style={styles.body}>{providers[0].label}</Text>}
-                <MapTypePicker fullscreen providerSwitch={providerSwitch} options={options}
-                  current={options.find(({ id }) => id === mapType)} offlineOption={offlineOption} select={onMapTypeChange} />
+                <Pressable accessibilityRole="button" accessibilityLabel="Map style" onPress={() => setStylesOpen(true)}
+                  style={{ backgroundColor: "#1e293b", padding: 14, borderRadius: 12 }}>
+                  <Text style={styles.body}>Map style · {options.find(({ id }) => id === mapType)?.label}  ▾</Text>
+                </Pressable>
+                {stylesOpen && <MapStylePicker {...lineControl} options={options} providerSwitch={providerSwitch} offline={useMapbox ? offline : undefined}
+                  current={options.find(({ id }) => id === mapType)} onDismiss={() => setStylesOpen(false)}
+                  select={(id) => { onMapTypeChange(id); setStylesOpen(false); }} />}
                 {useMapbox && <OfflineMap offline={offline} />}
                 <MapPreview onPress={() => setMapOpen(true)} />
               </>
@@ -109,8 +122,8 @@ export default function App() {
           </View>
         </ScrollView>
         {mapOpen && (
-          <RouteMap provider={provider} providerSwitch={providerSwitch} mapType={mapType} showMapTypeControl onMapTypeChange={onMapTypeChange}
-            appearance={{ mapTypePickerFullscreen: true }}
+          <RouteMap OverlayComponent={Modal} provider={provider} mapType={mapType} routeLineStyle={routeLineStyle} showMapTypeControl onMapTypeChange={onMapTypeChange}
+            renderMapTypePicker={(props) => <MapStylePicker {...props} {...lineControl} providerSwitch={providerSwitch} offline={useMapbox ? offline : undefined} />}
             routes={exampleRoutes} userLocation={sampleLocation}
             renderRoutePicker={(props) => <RoutePicker {...props} />}
             onClose={() => setMapOpen(false)} style={styles.map} />

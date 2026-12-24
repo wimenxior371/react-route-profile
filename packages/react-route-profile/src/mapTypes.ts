@@ -20,6 +20,11 @@ export enum MapboxMapType {
   NavigationNight = "navigation-night",
 }
 
+export enum RouteLineStyle {
+  Solid = "solid",
+  Textured = "textured",
+}
+
 export enum GoogleMapType {
   Satellite = "satellite",
   Roadmap = "roadmap",
@@ -70,6 +75,8 @@ export type WebMapType = MapboxMapType | WebGoogleType;
 
 export interface MapTypeProps<Provider, Google extends GoogleMapType = WebGoogleType, Legacy extends string = never> {
   provider?: Provider;
+  /** Defaults to Solid on Google Maps and Textured on Mapbox. Only affects the map line. */
+  routeLineStyle?: RouteLineStyle;
   /** Omit to let the optional picker remember a separate selection per provider. */
   mapType?: Provider extends "google" ? Google | `${Google}` | Legacy : MapboxMapType;
   /** True shows the layers picker. On web, omit for Google's original control or pass false to hide it. */
@@ -89,7 +96,7 @@ type RegionStyle = { mapType?: MapboxMapType };
 
 export function useMapType(
   provider: "google" | { styleURL?: string; offlineRegion?: RegionStyle; offlineRegions?: readonly RegionStyle[] },
-  { mapType, excludedMapTypes, showMapTypeControl, onMapTypeChange }: MapTypeProps<"google" | object, GoogleMapType>,
+  { mapType, routeLineStyle, excludedMapTypes, showMapTypeControl, onMapTypeChange }: MapTypeProps<"google" | object, GoogleMapType>,
   native = false,
 ) {
   const key = provider === "google" ? "google" : "mapbox";
@@ -114,6 +121,7 @@ export function useMapType(
     onMapTypeChange?.(id);
   }
   return {
+    textured: routeLineStyle === undefined ? key === "mapbox" : routeLineStyle === RouteLineStyle.Textured,
     mapboxType: preset?.id,
     styleURL: custom || mapboxStyleURL((preset ?? mapboxMapTypes[0]).style),
     terrain: !!preset && "terrain" in preset && preset.terrain,

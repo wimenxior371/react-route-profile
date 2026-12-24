@@ -18,7 +18,7 @@ const TURN_RECENTER_COS = Math.cos(30 * toRadians);
 const mercatorY = (latitude: number) =>
   Math.asinh(Math.tan(Math.max(-85.051129, Math.min(85.051129, latitude)) * toRadians)) / toRadians;
 const latitudeAtMercatorY = (y: number) => Math.atan(Math.sinh(y * toRadians)) / toRadians;
-const deltaLongitude = (from: number, to: number) => {
+export const deltaLongitude = (from: number, to: number) => {
   const delta = to - from;
   return delta > 180 ? delta - 360 : delta < -180 ? delta + 360 : delta;
 };

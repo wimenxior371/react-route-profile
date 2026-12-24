@@ -8,6 +8,8 @@ import {
   getTicksForDistance, getNearestSampleIndex, isCloseCheck,
 } from "../packages/react-route-profile/src/components/RouteMap/ElevationChart/utils";
 import { getFeatures, getLinePositions, getRouteLines, getRouteMarkers, toPosition } from "../packages/react-route-profile/src/geojson";
+import { mapboxSurfaceOverlay } from "../packages/react-route-profile/src/mapboxSurfaces";
+import { SurfaceType } from "../packages/react-route-profile/src/types";
 import { prepareRoute } from "../packages/react-route-profile/src/prepareRoute";
 import { getProfileDetails } from "../packages/react-route-profile/src/profileDetails";
 import { en } from "../packages/react-route-profile/src/i18n/translations/en";
@@ -160,4 +162,57 @@ test("examples use configured map providers and respect the current native platf
   expect(hasGoogleMaps(JSON.stringify({ plugins: [["react-native-maps", { androidGoogleMapsApiKey: "android" }]] }), "android")).toBe(true);
   expect(hasGoogleMaps(undefined, "ios")).toBe(false);
   expect(hasGoogleMaps("bad", "android")).toBe(false);
+});
+
+describe("Mapbox surface textures", () => {
+  const prepared = prepareRoute(route.geoJson);
+  const { Asphalt, Compacted, Concrete, Natural, Penetrated } = SurfaceType;
+
+  test("clips and splits ranges inside edges, including asphalt and leaving unclassified gaps", () => {
+    const overlay = mapboxSurfaceOverlay({ ...prepared, lines: [[[0, 0], [4, 0]]] }, [
+      { type: Asphalt, segment: [0, 500] },
+      { type: Natural, segment: [1500, 500] },
+      { type: Concrete, segment: [1500, 2000] },
+      { type: Compacted, segment: [2500, 3000] },
+      { type: Penetrated, segment: [3000, 4100] },
+    ], 10)!;
+    expect(overlay.width).toBe(6);
+    expect(overlay.shape.features.map(f => [f.properties.pattern, f.geometry.coordinates])).toEqual([
+      ["rrp-surface-asphalt", [[0, 0], [0.5, 0]]],
+      ["rrp-surface-natural", [[0.5, 0], [1.5, 0]]],
+      ["rrp-surface-concrete", [[1.5, 0], [2, 0]]],
+      ["rrp-surface-compacted", [[2.5, 0], [3, 0]]],
+      ["rrp-surface-penetrated", [[3, 0], [4, 0]]],
+    ]);
+    expect(Object.keys(overlay.images)).toHaveLength(5);
+  });
+
+  test("keeps disjoint lines separate and skips repeated positions", () => {
+    const overlay = mapboxSurfaceOverlay({ ...prepared, lines: [
+      [[0, 0], [1, 0], [1, 0], [2, 0]], [[10, 0], [12, 0]],
+    ] }, [{ type: Natural, segment: [1000, 3000] }], 8)!;
+    expect(overlay.shape.features.map(f => f.geometry.coordinates)).toEqual([
+      [[1, 0], [2, 0]], [[10, 0], [11, 0]],
+    ]);
+    expect(Object.keys(overlay.images)).toEqual(["rrp-surface-natural"]);
+  });
+
+  test("measures routes without an elevation profile and follows the short antimeridian crossing", () => {
+    const overlay = mapboxSurfaceOverlay({ ...prepared, maxDistance: 0, lines: [[[179, 0], [-179, 0]]] },
+      [{ type: Natural, segment: [0, 56000] }], 8)!;
+    expect(overlay.shape.features[0].geometry.coordinates[1][0]).toBeCloseTo(179.504, 2);
+  });
+
+  test("textures a route made entirely of asphalt", () => {
+    const overlay = mapboxSurfaceOverlay(prepared, [{ type: Asphalt, segment: [4000, 0] }], 10)!;
+    expect(Object.keys(overlay.images)).toEqual(["rrp-surface-asphalt"]);
+    expect(overlay.shape.features[0].geometry.coordinates).toEqual(prepared.lines[0]);
+  });
+
+  test("skips the overlay for plain routes and empty ranges", () => {
+    expect(mapboxSurfaceOverlay(prepared, undefined, 10)).toBeUndefined();
+    expect(mapboxSurfaceOverlay(prepared, [{ type: Concrete, segment: [4100, 5000] }], 10)).toBeUndefined();
+    expect(mapboxSurfaceOverlay({ ...prepared, lines: [] }, route.surface, 10)).toBeUndefined();
+    expect(mapboxSurfaceOverlay(prepared, route.surface, 1)).toBeUndefined();
+  });
 });

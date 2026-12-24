@@ -4,13 +4,14 @@ import { DEFAULT_CENTER, DEFAULT_ZOOM_HORIZONTAL, DEFAULT_ZOOM_VERTICAL } from "
 import { useI18n } from "../../i18n";
 import {
   mapboxRouteColor, mapboxShape, mapboxZoom, outdoorsHillshade, outdoorsStyleURL,
-  position, publicToken, terrain3D, type MapboxOptions,
+  position, publicToken, routeCenterline, terrain3D, type MapboxOptions,
 } from "../../mapbox";
+import { asphaltPattern, mapboxSurfaceOverlay } from "../../mapboxSurfaces";
 import type { PreparedRoute } from "../../prepareRoute";
 import { createProfilePath, type RouteCoordinate } from "../../profilePath";
 import { useTheme } from "../../theme-provider";
 import type { RouteConfig } from "../../types";
-import { useRouteCamera } from "../../useRouteCamera";
+import { useAutomaticHeading, useRouteCamera } from "../../useRouteCamera";
 import Loader from "../Loader";
 import { findNearestPointByCoordinates } from "./ElevationChart/utils";
 import { MapRotationControl } from "./MapRotationControl";
@@ -26,6 +27,7 @@ type Props = {
   provider: MapboxProvider;
   styleURL: string;
   terrain: boolean;
+  textured: boolean;
   hideControls: boolean;
   route: RouteConfig;
   prepared: PreparedRoute;
@@ -35,7 +37,7 @@ type Props = {
   centerRef?: RefObject<((location: RouteCoordinate) => void) | null>;
 };
 
-export function MapboxCanvas({ provider, styleURL, terrain, hideControls, route, prepared, isHorizontal, height, userLocation, centerRef }: Props) {
+export function MapboxCanvas({ provider, styleURL, terrain, textured, hideControls, route, prepared, isHorizontal, height, userLocation, centerRef }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<mapboxgl.Map | null>(null);
   const [instance, setInstance] = useState<mapboxgl.Map>();
@@ -57,8 +59,8 @@ export function MapboxCanvas({ provider, styleURL, terrain, hideControls, route,
   const path = useMemo(() => createProfilePath(prepared.lines.map((line) =>
     line.map(([longitude, latitude]) => ({ latitude, longitude })))), [prepared]);
   const reduceMotion = useRef(true);
-  const applyPosition = useCallback((view: mapboxgl.Map, point: RouteCoordinate, center: RouteCoordinate) => {
-    view.setCenter(position(center));
+  const applyPosition = useCallback((view: mapboxgl.Map, point: RouteCoordinate, center?: RouteCoordinate) => {
+    if (center) view.setCenter(position(center));
     updateDot(view, "cursor", point);
   }, []);
   const { moveTo, cancelPending } = useRouteCamera(map, path, reduceMotion, applyPosition);
@@ -207,8 +209,13 @@ export function MapboxCanvas({ provider, styleURL, terrain, hideControls, route,
     if (!ready || ready !== map.current) return;
     ready.addSource("route", { type: "geojson", data: mapboxShape(prepared) });
     ready.addLayer({ id: "track", type: "line", source: "route", paint: {
-      "line-color": mapboxRouteColor(styleURL, colors.primaryMuted, layout.outdoorsRouteColor), "line-width": layout.strokeWeight,
+      "line-color": mapboxRouteColor(textured, styleURL, colors.primaryMuted, layout.outdoorsRouteColor), "line-width": layout.strokeWeight,
     } });
+    if (terrain && textured) {
+      ready.addLayer({ id: routeCenterline.id, type: "line", source: "route", paint: {
+        "line-color": routeCenterline.color, "line-width": routeCenterline.width,
+      } });
+    }
     for (const id of ["location", "cursor"]) {
       ready.addSource(id, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       ready.addLayer({ id, type: "circle", source: id, paint: {
@@ -219,10 +226,46 @@ export function MapboxCanvas({ provider, styleURL, terrain, hideControls, route,
     }
     return () => {
       if (ready !== map.current) return;
+      if (terrain && textured) ready.removeLayer(routeCenterline.id);
       for (const id of ["cursor", "location", "track"]) ready.removeLayer(id);
       for (const id of ["cursor", "location", "route"]) ready.removeSource(id);
     };
-  }, [ready, styleURL, prepared, colors, dots, layout]);
+  }, [ready, styleURL, terrain, textured, prepared, colors, dots, layout]);
+
+  useEffect(() => {
+    if (!textured || !ready || ready !== map.current) return;
+    const overlay = mapboxSurfaceOverlay(prepared, route.surface, layout.strokeWeight);
+    if (!overlay) return;
+    let active = true;
+    let installed = false;
+    const tiles = Object.entries(overlay.images).map(async ([id, { uri }]) => {
+      const image = new window.Image();
+      image.src = uri;
+      await image.decode();
+      return { id, image };
+    });
+    void Promise.all(tiles).then(images => {
+      if (!active || ready !== map.current) return;
+      for (const { id, image } of images) ready.addImage(id, image);
+      ready.addSource("route-surfaces", { type: "geojson", data: overlay.shape });
+      ready.addLayer({ id: "track-surface", type: "line", source: "route-surfaces", paint: {
+        "line-pattern": ["get", "pattern"], "line-width": overlay.width,
+      } }, "location");
+      ready.addLayer({ id: "track-asphalt-center", type: "line", source: "route-surfaces",
+        filter: ["==", ["get", "pattern"], asphaltPattern],
+        paint: { "line-color": routeCenterline.color, "line-width": routeCenterline.width },
+      }, "location");
+      installed = true;
+    }, () => { /* Keep the original route if the browser cannot decode the textures. */ });
+    return () => {
+      active = false;
+      if (!installed || ready !== map.current) return;
+      ready.removeLayer("track-asphalt-center");
+      ready.removeLayer("track-surface");
+      ready.removeSource("route-surfaces");
+      for (const id of Object.keys(overlay.images)) ready.removeImage(id);
+    };
+  }, [ready, styleURL, terrain, textured, prepared, route.surface, colors, dots, layout]);
 
   useEffect(() => {
     if (!ready || ready !== map.current) return;
@@ -242,7 +285,7 @@ export function MapboxCanvas({ provider, styleURL, terrain, hideControls, route,
 
   useEffect(() => {
     if (ready && ready === map.current) updateDot(ready, "location", userLocation);
-  }, [ready, userLocation, prepared, colors]);
+  }, [ready, userLocation, prepared, colors, terrain, textured]);
 
   const point = useMemo(() => hover.lat == null || hover.lng == null
     ? undefined : { latitude: hover.lat, longitude: hover.lng }, [hover.lat, hover.lng]);
@@ -253,11 +296,14 @@ export function MapboxCanvas({ provider, styleURL, terrain, hideControls, route,
     [point, needsPosition, path, fraction]);
 
   // Keep heading independent of centering. Re-centering on a manual turn cancels GL's rotation.
-  useEffect(() => {
-    if (!ready || ready !== map.current || !terrain || !automatic || !path) return;
+  const autoHeading = useMemo(() => {
+    if (!ready || !terrain || !automatic || !path) return;
     const target = routePosition ?? (userLocation && path.nearest(userLocation, 0));
-    ready.setBearing(path.headingAhead(target?.distance));
+    return path.headingAhead(target?.distance);
   }, [ready, terrain, automatic, path, routePosition, userLocation]);
+  useAutomaticHeading(route.id, autoHeading, (heading) => {
+    if (ready && ready === map.current) ready.setBearing(heading);
+  });
 
   const followTarget = follow ? routePosition : undefined;
   useEffect(() => {
@@ -268,7 +314,7 @@ export function MapboxCanvas({ provider, styleURL, terrain, hideControls, route,
       cancelPending();
       updateDot(ready, "cursor", point);
     }
-  }, [point, follow, followTarget, hover.distance, ready, colors, prepared, moveTo, cancelPending]);
+  }, [point, follow, followTarget, hover.distance, ready, colors, terrain, textured, prepared, moveTo, cancelPending]);
 
   if (!token) return <Loader height={height} message={routeMap.mapboxTokenMissing} />;
   return (

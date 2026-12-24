@@ -4,6 +4,7 @@ import {
   DEFAULT_ZOOM_HORIZONTAL,
   DEFAULT_ZOOM_VERTICAL,
 } from "../../constants";
+import { googleSurfaceRuns, routeLineColor } from "../../routeSurfaces";
 import type { PreparedRoute } from "../../prepareRoute";
 import { useTheme } from "../../theme-provider";
 import type { RouteConfig } from "../../types";
@@ -14,6 +15,8 @@ import { HoverStateChangeSource, useHover, type HoverState } from "./HoverContex
 import { googleMapTypes, type GoogleMapType } from "../../mapTypes";
 
 interface GoogleMapCanvasProps {
+  textured?: boolean;
+  maxDistance?: number;
   mapType?: GoogleMapType;
   standardGoogleControl?: boolean;
   onGoogleTypeChange?: (type: GoogleMapType) => void;
@@ -30,6 +33,8 @@ interface GoogleMapCanvasProps {
 
 export const GoogleMapCanvas = ({
   route,
+  textured = false,
+  maxDistance = 0,
   lines,
   height,
   isHorizontal,
@@ -160,7 +165,7 @@ export const GoogleMapCanvas = ({
       const pin = waypointStyle(isFirst, isLast);
 
       return {
-        strokeColor: theme.colors.primaryMuted,
+        strokeColor: routeLineColor(textured, theme.colors.primaryMuted),
         strokeWeight: theme.map.strokeWeight,
         icon: {
           url: pin.url,
@@ -173,7 +178,30 @@ export const GoogleMapCanvas = ({
         label: { ...pin.label, text: name },
       };
     });
-  }, [waypointStyle, theme]);
+  }, [waypointStyle, theme, textured]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!textured || !map) return;
+    const overlays: google.maps.Polyline[] = [];
+    const runs = googleSurfaceRuns({ lines, maxDistance }, route.surface, theme.map.strokeWeight);
+    for (const { coordinates, width, fill, mark, dash } of runs) {
+      const path = coordinates.map(([lng, lat]) => ({ lat, lng }));
+      const base = { map, path, clickable: false };
+      overlays.push(new window.google.maps.Polyline({
+        ...base, zIndex: 1, strokeColor: fill, strokeWeight: width,
+      }));
+      if (!mark) continue;
+      overlays.push(new window.google.maps.Polyline({
+        ...base, zIndex: 2, strokeColor: mark, strokeWeight: 1, strokeOpacity: dash ? 0 : 1,
+        icons: dash && [{
+          icon: { path: "M 0,0 L 0," + dash[0], scale: 1, strokeColor: mark, strokeWeight: 2, strokeOpacity: 1 },
+          offset: "0", repeat: (dash[0] + dash[1]) + "px",
+        }],
+      }));
+    }
+    return () => { overlays.forEach(line => line.setMap(null)); };
+  }, [textured, lines, maxDistance, route.surface, theme.map.strokeWeight]);
 
   useEffect(() => {
     const map = mapRef.current;

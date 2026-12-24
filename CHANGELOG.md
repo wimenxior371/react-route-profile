@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.7
+
+- Added `routeLineStyle` on web, Expo web and native. Google Maps defaults to solid blue and Mapbox defaults to surface textures. Both examples let you switch per provider.
+- Improved 3D Outdoors shading and smoothed native camera movement during route previews. The example includes the Mapbox patch for level flights over terrain.
+- Moved the native style and offline dialogs into the example. Apps using the previous picker or offline controls should follow the [native migration instructions](packages/react-route-profile/NATIVE.md) and use `renderMapTypePicker` for their own dialog.
+
 ## 1.0.6
 
 - Added a button beside profile fullscreen to collapse the chart to its header and restore it on web and native.

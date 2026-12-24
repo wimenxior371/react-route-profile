@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
-  Modal, Platform, Pressable, StatusBar, StyleSheet, Text, useWindowDimensions, View,
+  Platform, Pressable, StatusBar, StyleSheet, Text, useWindowDimensions, View,
   type ModalProps, type StatusBarStyle,
   type LayoutChangeEvent, type StyleProp, type ViewStyle,
 } from "react-native";
@@ -16,13 +16,14 @@ import { DEFAULT_CENTER, DEFAULT_ZOOM_HORIZONTAL, DEFAULT_ZOOM_VERTICAL } from "
 import { I18nProvider, useI18n, type RouteMapLang } from "../i18n";
 import { GoogleMapType, MapboxMapType, useMapType, type MapTypeProps } from "../mapTypes";
 import { MapRotationControl } from "./MapRotationControl";
-import { MapTypePicker } from "./MapTypePicker";
+import { MapTypeMenu, type MapTypePickerProps } from "./MapTypePicker";
+import { googleSurfaceRuns, routeLineColor } from "../routeSurfaces";
 import { prepareRoute, type PreparedRoute } from "../prepareRoute";
 import { getResponsiveRouteMapTheme } from "../responsiveTheme";
 import { type PartialTheme } from "../theme";
 import { ThemeProvider, useTheme } from "../theme-provider";
 import type { RouteConfig } from "../types";
-import { ElevationChart } from "./ElevationChart";
+import { ElevationChart, type ChartSelection } from "./ElevationChart";
 import { ProfileDetails } from "./ProfileDetails";
 import { createProfilePath, distanceBetweenCoordinates } from "../profilePath";
 import { MapboxCanvas, type MapboxProvider } from "./MapboxCanvas";
@@ -30,14 +31,14 @@ import { useProfileCamera, type MapHandle, type MarkerHandle } from "./useProfil
 
 const MERGED_LOCATION_DISTANCE_METERS = 10;
 
-export { MapTypePicker, OfflineModeSwitch, type OfflineMapOption } from "./MapTypePicker";
+export type { MapTypePickerProps } from "./MapTypePicker";
 export { mapboxOfflinePackOptions, type MapboxOfflineArea, type MapboxOfflineRegion } from "./offlineRegion";
 export {
   downloadMapboxOfflineRegion, downloadMapboxOfflineRegions, getDownloadedMapboxRegions,
   getMapboxOfflineRegionStatus, type MapboxOfflineDownload, type MapboxOfflineProgress,
 } from "./offlineDownload";
 export type { MapboxProvider } from "./MapboxCanvas";
-export { MapboxMapType, GoogleMapType, mapboxMapTypes, nativeGoogleMapTypes as googleMapTypes, type MapType } from "../mapTypes";
+export { MapboxMapType, GoogleMapType, RouteLineStyle, mapboxMapTypes, nativeGoogleMapTypes as googleMapTypes, type MapType } from "../mapTypes";
 export type { RouteMapLang } from "../i18n";
 export { theme } from "../theme";
 export type { PartialTheme, Theme } from "../theme";
@@ -58,14 +59,15 @@ type NativeAppearance = {
   profileAccentColor?: string;
   profileHeaderAccentColor?: string;
   modalStatusBarStyle?: StatusBarStyle;
-  mapTypePickerFullscreen?: boolean;
 };
 
 type Provider = "google" | MapboxProvider;
 
 interface RouteMapOptions<P extends Provider = Provider> extends MapTypeProps<P, GoogleMapType, NativeMapType> {
-  /** Optional provider control displayed inside the native style picker. */
-  providerSwitch?: ReactNode;
+  /** Render an app-owned picker when the layers button is pressed. */
+  renderMapTypePicker?: (props: MapTypePickerProps) => ReactNode;
+  /** Optional host for fullscreen content. Pass React Native's Modal for window-level presentation. */
+  OverlayComponent?: ComponentType<ModalProps>;
   mapInsets?: MapViewProps["mapPadding"];
   supportedOrientations?: ModalProps["supportedOrientations"];
   routePickerBackgroundColor?: ViewStyle["backgroundColor"];
@@ -109,8 +111,12 @@ export function RouteMap<P extends Provider = "google">({ lang, theme, route, ro
   );
 }
 
+function InlineOverlay({ visible, children }: ModalProps) {
+  return visible ? <View style={StyleSheet.absoluteFill}>{children}</View> : null;
+}
+
 function RouteMapContent({
-  route, height, style, isHorizontal, provider = "google", providerSwitch, mapType, excludedMapTypes, showMapTypeControl, onMapTypeChange,
+  route, height, style, isHorizontal, provider = "google", OverlayComponent = InlineOverlay, renderMapTypePicker, mapType, routeLineStyle, excludedMapTypes, showMapTypeControl, onMapTypeChange,
   allowFullscreen = true, defaultFullscreen = true, userLocation, onClose, onMapReady, picker,
   mapInsets, supportedOrientations, routePickerBackgroundColor, appearance, onRoutePickerDismiss,
 }: RouteMapOptions & {
@@ -128,7 +134,7 @@ function RouteMapContent({
   const types = useMapType(provider, {
     mapType: legacyType ? undefined : mapType === "standard"
       ? (provider === "google" ? GoogleMapType.Roadmap : MapboxMapType.Standard) : mapType,
-    excludedMapTypes, showMapTypeControl, onMapTypeChange,
+    routeLineStyle, excludedMapTypes, showMapTypeControl, onMapTypeChange,
   }, true);
   const controlTextColor = appearance?.controlTextColor ?? styles.routeSelectText.color;
   const controlBackgroundColor = appearance?.controlBackgroundColor ?? styles.mapControlButton.backgroundColor;
@@ -150,6 +156,7 @@ function RouteMapContent({
   const [focus, setFocus] = useState<{ routeId: string; distance?: number }>();
   const locationHandledForRoute = useRef<string>(undefined);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [styleOpen, setStyleOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [fullscreen, setFullscreen] = useState<{ active: boolean; camera?: Camera; routeId?: string; presented?: boolean }>({
@@ -174,6 +181,18 @@ function RouteMapContent({
   const { lat, lng } = route.center ?? DEFAULT_CENTER;
   const zoom = isHorizontal ? route.zoomHorizontal ?? DEFAULT_ZOOM_HORIZONTAL
     : route.zoomVertical ?? DEFAULT_ZOOM_VERTICAL;
+
+  const { scale } = useWindowDimensions();
+  const googleTextures = provider === "google" && types.textured;
+  const textureLines = useMemo(() => {
+    if (!googleTextures) return [];
+    // Google iOS measures dashes in meters, Android in physical pixels.
+    const unit = Platform.OS === "ios" ? 156543.03392 * Math.cos(lat * Math.PI / 180) / 2 ** zoom : scale;
+    return googleSurfaceRuns(prepared, route.surface, theme.map.strokeWeight).map(({ coordinates, dash, ...style }) => ({
+      ...style, dash: dash?.map(length => length * unit),
+      coordinates: coordinates.map(([longitude, latitude]) => ({ latitude, longitude })),
+    }));
+  }, [googleTextures, prepared, route.surface, theme.map.strokeWeight, lat, zoom, scale]);
 
   // Snapshot the opening position for each route before the first native frame.
   const openingCenter = useMemo(() => {
@@ -209,31 +228,28 @@ function RouteMapContent({
     focusOnLocation(userLocation);
   }, [focusOnLocation, route.id, userLocation]);
 
-  function select(point: ElevationPoint) {
-    locationHandledForRoute.current = route.id;
-    setFocus({ routeId: route.id, distance: point.distance });
-  }
-
   function positionOnRoute(point: ElevationPoint) {
     const coordinate = { latitude: point.lat, longitude: point.lng };
     return profilePath?.nearest(coordinate, point.distance / (maxDistance || 1))
       ?? { distance: point.distance, coordinate };
   }
 
-  function selectChartPoint(point: ElevationPoint) {
+  const selectChartPoint: ChartSelection = (point, interaction) => {
     const position = positionOnRoute(point);
-    select(point);
-    profileCamera.moveTo(position);
-  }
+    locationHandledForRoute.current = route.id;
+    setFocus({ routeId: route.id, distance: point.distance });
+    if (interaction === "tap") {
+      const heading = types.terrain && automatic ? profilePath?.headingAhead(position.distance) : undefined;
+      profileCamera.flyTo(position, heading);
+    } else {
+      profileCamera.moveTo(position);
+    }
+  };
 
   function selectCoordinate({ latitude, longitude }: { latitude: number; longitude: number }) {
     locationHandledForRoute.current = route.id;
     const point = findNearestPoint(points, [latitude, longitude]);
-    if (point) {
-      const { coordinate } = positionOnRoute(point);
-      select(point);
-      profileCamera.showMarker(coordinate);
-    }
+    if (point && point !== selected) selectChartPoint(point, "tap");
   }
 
   async function changeFullscreen(active: boolean) {
@@ -258,8 +274,9 @@ function RouteMapContent({
     onRoutePickerDismiss?.();
   }
 
-  function closeModal() {
-    if (showPicker) dismissRoutePicker();
+  function closeOverlay() {
+    if (styleOpen) setStyleOpen(false);
+    else if (showPicker) dismissRoutePicker();
     else if (expanded) setExpanded(false);
     else closeFullscreen();
   }
@@ -315,7 +332,7 @@ function RouteMapContent({
         {picker && (
           <Pressable accessibilityRole="button" accessibilityLabel={routeMap.chooseRoute}
             accessibilityValue={{ text: route.name }} accessibilityState={{ expanded: pickerOpen }}
-            onPress={() => setPickerOpen(true)} style={[styles.routeSelect, { backgroundColor: controlBackgroundColor }]}>
+            onPress={() => { setStyleOpen(false); setPickerOpen(true); }} style={[styles.routeSelect, { backgroundColor: controlBackgroundColor }]}>
             <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.routeSelectText, { color: controlTextColor }]}>{route.name}</Text>
             <Svg width={16} height={16} viewBox="0 0 16 16">
               <Path d="m4 6 4 4 4-4" stroke={controlTextColor} strokeWidth={1.5} fill="none" />
@@ -323,9 +340,14 @@ function RouteMapContent({
           </Pressable>
         )}
         {!inProfile && types.control && (
-          <MapTypePicker {...types.control} providerSwitch={providerSwitch} compact fullscreen={appearance?.mapTypePickerFullscreen}
-            offlineOption={provider === "google" ? undefined : provider.offlineOption}
-            backgroundColor={controlBackgroundColor} textColor={controlTextColor} />
+          <Pressable accessibilityRole="button" accessibilityLabel={routeMap.chooseMapType}
+            accessibilityValue={{ text: types.control.current?.label ?? routeMap.customMapType }}
+            accessibilityState={{ expanded: styleOpen }} onPress={() => setStyleOpen((value) => !value)}
+            style={[styles.mapControlButton, { backgroundColor: controlBackgroundColor }]}>
+            <Svg width={24} height={24} viewBox="0 0 24 24">
+              <Path d="M3 8l9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5" stroke={controlTextColor} strokeWidth={1.6} fill="none" />
+            </Svg>
+          </Pressable>
         )}
         {closeButton && (
           <FullscreenButton {...closeButton} controlBackgroundColor={controlBackgroundColor} controlTextColor={controlTextColor} />
@@ -337,6 +359,14 @@ function RouteMapContent({
   const initialCamera = (fullscreen.routeId === route.id ? fullscreen.camera : undefined) ?? {
     center: openingCenter, zoom, altitude: 0, heading: 0, pitch: 0,
   };
+  const stylePicker: MapTypePickerProps | undefined = styleOpen && types.control ? {
+    ...types.control,
+    select(id) {
+      types.control?.select(id);
+      setStyleOpen(false);
+    },
+    onDismiss: () => setStyleOpen(false),
+  } : undefined;
   const mapControls = (
     <>
       {renderTopControls("map")}
@@ -369,6 +399,10 @@ function RouteMapContent({
               collapsed, onToggle: () => setCollapsed((value) => !value) }} />
         </View>
       )}
+      {stylePicker && (renderMapTypePicker ? renderMapTypePicker(stylePicker) : (
+        <MapTypeMenu {...stylePicker} backgroundColor={controlBackgroundColor} color={controlTextColor}
+          top={62 + (isFullscreen ? 0 : mapInsets?.top ?? 0)} right={10 + (isFullscreen ? 0 : mapInsets?.right ?? 0)} />
+      ))}
     </>
   );
 
@@ -384,7 +418,7 @@ function RouteMapContent({
       accessibilityElementsHidden={hideMapAccessibility}
       importantForAccessibility={hideMapAccessibility ? "no-hide-descendants" : "auto"}>
       {provider !== "google" ? (
-        <MapboxCanvas routeId={route.id} provider={provider} mapType={types.mapboxType} styleURL={types.styleURL} terrain={types.terrain} prepared={prepared} initialCamera={initialCamera}
+        <MapboxCanvas textured={types.textured} fullscreen={isFullscreen} routeId={route.id} surface={route.surface} provider={provider} mapType={types.mapboxType} styleURL={types.styleURL} terrain={types.terrain} prepared={prepared} initialCamera={initialCamera}
           mapRef={map} markerRef={movingMarker} headingRef={headingRef} onMapReady={onMapReady}
           autoHeading={autoHeading} onManualRotation={() => setAutomatic(false)}
           insets={isFullscreen ? undefined : mapInsets} onTouch={onMapTouch} onSelect={selectCoordinate}
@@ -406,7 +440,14 @@ function RouteMapContent({
           {lines.map((coordinates) => (
             <Polyline key={JSON.stringify([coordinates[0], coordinates[coordinates.length - 1], coordinates.length])}
               coordinates={coordinates}
-              strokeColor={theme.colors.primaryMuted} strokeWidth={theme.map.strokeWeight} />
+              strokeColor={routeLineColor(types.textured, theme.colors.primaryMuted)} strokeWidth={theme.map.strokeWeight} />
+          ))}
+          {textureLines.map(({ coordinates, fill, width }, i) => (
+            <Polyline key={"surface-" + i} coordinates={coordinates} strokeColor={fill} strokeWidth={width} zIndex={1} />
+          ))}
+          {textureLines.map(({ coordinates, mark, dash }, i) => mark && (
+            <Polyline key={"mark-" + i + mark} coordinates={coordinates} strokeColor={mark} strokeWidth={dash ? 2 : 1}
+              lineCap="butt" lineDashPattern={dash} zIndex={2} />
           ))}
           {waypoints.map((waypoint) => {
             const pin = waypointPin(waypoint, theme);
@@ -414,7 +455,7 @@ function RouteMapContent({
               <Marker key={waypoint.id} coordinate={waypoint.coordinate} accessibilityLabel={waypoint.name}
                 zIndex={waypoint.first || waypoint.last ? 2 : 1}
                 anchor={pin.anchor}
-                onPress={() => selectCoordinate(waypoint.coordinate)}>
+                stopPropagation onPress={() => selectCoordinate(waypoint.coordinate)}>
                 {pin.content}
               </Marker>
             );
@@ -448,9 +489,9 @@ function RouteMapContent({
 
   return (
     <View style={[styles.container, height === undefined ? styles.defaultSize : { height }, style]}>
-      {isFullscreen && (Platform.OS !== "ios" || fullscreen.presented) && <StatusBar barStyle="light-content" />}
+      {isFullscreen && (OverlayComponent === InlineOverlay || Platform.OS !== "ios" || fullscreen.presented) && <StatusBar barStyle="light-content" />}
       {!isFullscreen && mapContent}
-      <Modal visible={expanded || isFullscreen || Boolean(showPicker)} onRequestClose={closeModal}
+      <OverlayComponent visible={expanded || isFullscreen || Boolean(showPicker)} onRequestClose={closeOverlay}
         // Keep the embedded iOS map attached while the picker waits for onMapReady.
         presentationStyle={isFullscreen || expanded ? "fullScreen" : "overFullScreen"}
         statusBarTranslucent navigationBarTranslucent
@@ -494,7 +535,7 @@ function RouteMapContent({
             </SafeAreaView>
           )}
         </SafeAreaProvider>
-      </Modal>
+      </OverlayComponent>
     </View>
   );
 }
@@ -533,7 +574,7 @@ function ChartPanel({
   route: RouteConfig;
   prepared: PreparedRoute;
   selected?: ElevationPoint;
-  onSelect: (point: ElevationPoint) => void;
+  onSelect: ChartSelection;
   expand?: { label: string; onPress: () => void; collapsed: boolean; onToggle: () => void };
   controlTextColor: string;
   profileAccentColor?: string;

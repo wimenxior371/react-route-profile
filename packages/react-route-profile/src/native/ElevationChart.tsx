@@ -30,11 +30,13 @@ const SCROLL_STOP_THRESHOLD = 10;
 const SCROLL_LABEL_SPACING = 64;
 const TAP_MOVEMENT_LIMIT = 8;
 
+export type ChartSelection = (point: ElevationPoint, interaction: "tap" | "preview") => void;
+
 type Props = {
   route: RouteConfig;
   prepared: PreparedRoute;
   selected?: ElevationPoint;
-  onSelect: (point: ElevationPoint) => void;
+  onSelect: ChartSelection;
   width: number;
   height: number;
   bottomInset: number;
@@ -99,13 +101,13 @@ export function ElevationChart({
     (index === 0 ? "M" : "L") + xAt(point.distance) + " " + yAt(point.elevation)
   ).join(" ");
 
-  function selectAtFraction(fraction: number) {
+  function selectAtFraction(fraction: number, interaction: "tap" | "preview") {
     const index = getNearestSampleIndex(points, fraction * distance);
-    if (index !== null && points[index] !== selected) onSelect(points[index]);
+    if (index !== null && points[index] !== selected) onSelect(points[index], interaction);
   }
 
-  function selectAt(event: GestureResponderEvent) {
-    selectAtFraction((event.nativeEvent.locationX - left) / plotWidth);
+  function selectAt(event: GestureResponderEvent, interaction: "tap" | "preview") {
+    selectAtFraction((event.nativeEvent.locationX - left) / plotWidth, interaction);
   }
 
   function isSurfacePress({ nativeEvent: { locationX, locationY } }: GestureResponderEvent) {
@@ -120,14 +122,10 @@ export function ElevationChart({
     pressOrigin.current = { x: pageX, y: pageY, moved: false, surface: isSurfacePress(event) };
   }
 
-  function beginSelection(event: GestureResponderEvent) {
-    beginPress(event);
-    if (!pressOrigin.current?.surface) selectAt(event);
-  }
-
   function moveSelection(event: GestureResponderEvent) {
     trackPress(event);
-    if (!pressOrigin.current?.surface || pressOrigin.current.moved) selectAt(event);
+    // Wait for a drag before previewing. A tap gets a single flight on release.
+    if (pressOrigin.current?.moved) selectAt(event, "preview");
   }
 
   function trackPress({ nativeEvent }: GestureResponderEvent) {
@@ -146,7 +144,7 @@ export function ElevationChart({
         const surface = isSurfacePress(event) ? getSegmentAtDistance(route.surface, pressedDistance) : undefined;
         setSurfaceTip(surface ? messages.surface[surface.type] + " " + formatSegmentLabel(surface.segment) : undefined);
       } else {
-        selectAt(event);
+        selectAt(event, "tap");
       }
     }
     pressOrigin.current = null;
@@ -156,7 +154,7 @@ export function ElevationChart({
     scrollOffset.current = Math.max(0, Math.min(scrollRange, nativeEvent.contentOffset.x));
     // At the two scroll limits, the cursor reaches the two edges of the plot.
     if (userScrolling.current && scrollRange > 0) {
-      selectAtFraction(scrollOffset.current / scrollRange);
+      selectAtFraction(scrollOffset.current / scrollRange, "preview");
     }
   }
 
@@ -173,7 +171,7 @@ export function ElevationChart({
   function adjustSelection({ nativeEvent }: AccessibilityActionEvent) {
     const index = selected ? points.indexOf(selected) : -1;
     const step = nativeEvent.actionName === "increment" ? 1 : -1;
-    onSelect(points[Math.max(0, Math.min(points.length - 1, index + step))]);
+    onSelect(points[Math.max(0, Math.min(points.length - 1, index + step))], "preview");
   }
 
   const selectionProps = {
@@ -273,7 +271,7 @@ export function ElevationChart({
         <Pressable {...selectionProps} onPressIn={beginPress} onPressMove={trackPress} onPress={selectOnPress} />
       ) : (
         <View {...selectionProps} onStartShouldSetResponder={() => true}
-          onResponderGrant={beginSelection} onResponderMove={moveSelection}
+          onResponderGrant={beginPress} onResponderMove={moveSelection}
           onResponderRelease={selectOnPress} onResponderTerminate={() => { pressOrigin.current = null; }} />
       )}
     </View>

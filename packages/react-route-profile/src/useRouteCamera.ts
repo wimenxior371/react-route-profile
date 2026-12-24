@@ -1,14 +1,49 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import type { createProfilePath, RouteCoordinate, RoutePosition } from "./profilePath";
+import { distanceBetweenCoordinates, type createProfilePath, type RouteCoordinate, type RoutePosition } from "./profilePath";
 
 const CAMERA_STEP_MS = 120;
 const CAMERA_LATERAL_TOLERANCE_METERS = 50;
+const PREVIEW_TOLERANCE = 0.03;
+const MIN_PAN_METERS = CAMERA_LATERAL_TOLERANCE_METERS * PREVIEW_TOLERANCE;
+const MIN_TURN_DEGREES = 180 * PREVIEW_TOLERANCE;
+
+// Compare with the last applied bearing so a gradual bend still turns the camera.
+export function previewHeading(previous: number | undefined, target: number) {
+  if (previous === undefined) return target;
+  const delta = (target - previous + 540) % 360 - 180;
+  const change = Math.abs(delta);
+  if (change <= MIN_TURN_DEGREES) return previous;
+  if (change >= 2 * MIN_TURN_DEGREES) return target;
+  // Ease out of the dead band without snapping by the whole threshold.
+  const step = 2 * (change - MIN_TURN_DEGREES);
+  return (previous + Math.sign(delta) * step + 360) % 360;
+}
+
+export function useAutomaticHeading(routeId: string, target: number | undefined, apply: (heading: number) => void) {
+  const last = useRef<{ routeId: string; heading: number } | undefined>(undefined);
+  // A native flight can apply the heading itself. A second camera command would cancel it.
+  const rememberHeading = useCallback((heading: number) => {
+    last.current = { routeId, heading };
+  }, [routeId]);
+  useEffect(() => {
+    if (target === undefined) {
+      last.current = undefined;
+      return;
+    }
+    const previous = last.current?.routeId === routeId ? last.current.heading : undefined;
+    const heading = previewHeading(previous, target);
+    if (heading === previous) return;
+    apply(heading);
+    rememberHeading(heading);
+  }, [routeId, target, apply, rememberHeading]);
+  return rememberHeading;
+}
 
 export function useRouteCamera<Map>(
   map: RefObject<Map | null>,
   path: ReturnType<typeof createProfilePath>,
   reduceMotion: RefObject<boolean>,
-  applyPosition: (map: Map, marker: RouteCoordinate, center: RouteCoordinate) => void,
+  applyPosition: (map: Map, marker: RouteCoordinate, center?: RouteCoordinate) => void,
   onSettled?: (coordinate: RouteCoordinate | undefined) => void,
 ) {
   const frame = useRef<number>(undefined);
@@ -42,8 +77,10 @@ export function useRouteCamera<Map>(
       const center = path && previousCenter && !reduceMotion.current
         ? path.cameraCenter(position, previousCenter, CAMERA_LATERAL_TOLERANCE_METERS)
         : position.coordinate;
-      current.current = { map: view, position, center };
-      applyPosition(view, position.coordinate, center);
+      // Keep tracking the exact marker even when a tiny movement needs no camera update.
+      const hold = previousCenter && distanceBetweenCoordinates(previousCenter, center) <= MIN_PAN_METERS;
+      current.current = { map: view, position, center: hold ? previousCenter : center };
+      applyPosition(view, position.coordinate, hold ? undefined : center);
     }
 
     if (!path || !from || reduceMotion.current || from.distance === target.distance) {

@@ -1,7 +1,7 @@
 import type { FeatureCollection } from "geojson";
 import type { PreparedRoute } from "./prepareRoute";
 import type { RouteCoordinate } from "./profilePath";
-import { theme } from "./theme";
+import { routeLineColor } from "./routeSurfaces";
 
 export const outdoorsStyle = "outdoors-v12";
 export const terrain3D = {
@@ -13,20 +13,21 @@ export const terrain3D = {
   pitch: 55,
 } as const;
 
+export const routeCenterline = { id: "track-center", color: "#fff", width: 1 } as const;
+
 export const outdoorsStyleURL = `mapbox://styles/mapbox/${outdoorsStyle}`;
 export const outdoorsHillshade = {
   source: "rrp-hillshade-dem",
   id: "rrp-hillshade",
-  strength: 0.85,
-  shadow: "#25364b",
-  highlight: "#fff7d6",
+  strength: 1,
+  shadow: "#071321",
+  highlight: "rgba(255, 247, 214, 0.55)",
   direction: 315,
 } as const;
 
-export function mapboxRouteColor(styleURL: string, color: string, outdoorsRouteColor?: string) {
-  if (styleURL !== outdoorsStyleURL) return color;
-  // Match the default profile header unless the app has chosen a route color.
-  return outdoorsRouteColor ?? (color === theme.colors.primaryMuted ? theme.tooltip.background : color);
+export function mapboxRouteColor(textured: boolean, styleURL: string, color: string, outdoorsRouteColor?: string) {
+  if (styleURL === outdoorsStyleURL && outdoorsRouteColor != null) return outdoorsRouteColor;
+  return routeLineColor(textured, color);
 }
 
 export interface MapboxOptions {

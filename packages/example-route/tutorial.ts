@@ -34,7 +34,7 @@ const provider = {
 };
 
 export const nativeTutorial = {
-  overview: "Use Mapbox, Google Maps or both. The example only offers configured providers. With both available it starts in Mapbox 3D Outdoors. Switch providers on the home screen or in Map style. Tap the map or drag along the profile to explore the route. Use the chevron next to the profile fullscreen button to hide or restore the chart.",
+  overview: "Use Mapbox, Google Maps or both. The example only offers configured providers. With both available it starts in Mapbox 3D Outdoors. Switch providers on the home screen or in Map style. Tap the map or profile to fly to a point, or drag the profile to follow the route. In 3D, enable A to turn the camera as you fly. Use the chevron next to the profile fullscreen button to hide or restore the chart.",
   steps: [
     {
       title: "Install the package and native dependencies",
@@ -44,7 +44,7 @@ bunx expo install react-native-maps react-native-svg react-native-safe-area-cont
     },
     {
       title: "Enable Mapbox",
-      description: "Install @rnmapbox/maps and add it to your Expo plugins. Rebuild the development client. Set EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN to a public native token without URL restrictions. The map opens in 3D Outdoors. Use Map style to change the provider or style. In Offline maps, open Downloads to save styles for Slovak Paradise and Manage to add or remove them.",
+      description: "Install @rnmapbox/maps and add it to your Expo plugins. Rebuild the development client. Set EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN to a public native token without URL restrictions. The map opens in 3D Outdoors. Use Map style to change the provider or style. Select Manage offline maps in Map style to download or remove styles for Slovak Paradise. You can also open Offline maps from the home screen.",
       examples: [`import Mapbox from "@rnmapbox/maps";
 import { MapboxMapType, RouteMap, type MapboxProvider } from "react-route-profile/native";
 
@@ -120,6 +120,12 @@ const saved = await getDownloadedMapboxRegions(provider, region);`, `function Tr
 }`],
     },
     {
+      title: "Supply a map style picker",
+      description: "The default style list opens inside the map. Use renderMapTypePicker for your own modal. It receives the filtered options, current selection, select and onDismiss. The example adds provider and offline controls in MapStylePicker.tsx.",
+      examples: [`<RouteMap route={route} provider={provider} showMapTypeControl
+  renderMapTypePicker={(props) => <MyStylePicker {...props} />} />`],
+    },
+    {
       title: "Hide styles in the picker",
       description: "Use excludedMapTypes with the active provider’s enum. This filters online and saved choices without deleting packs or changing which styles download. An excluded selection falls back to the first visible preset. Hiding every option removes the picker. For a separate menu, filter mapboxMapTypes or googleMapTypes as well.",
       examples: [`import { mapboxMapTypes, GoogleMapType } from "react-route-profile/native";
@@ -160,6 +166,14 @@ export default ({ config }) => ({
 });`],
     },
     {
+      title: "Choose a route line",
+      description: "Google Maps defaults to solid blue. Mapbox defaults to surface textures. Open Map style and toggle Surface textures for either provider. Set route.surface ranges in meters to show surface changes. Mapbox uses bundled textures and Google Maps uses vector strokes. Switching the line keeps the profile and saved maps intact.",
+      examples: [`import { RouteLineStyle, RouteMap } from "react-route-profile/native";
+
+<RouteMap route={myRoute} provider={provider}
+  routeLineStyle={showTextures ? RouteLineStyle.Textured : RouteLineStyle.Solid} />`],
+    },
+    {
       title: "Build a RouteConfig",
       description: "Use a GeoJSON FeatureCollection with a LineString for the route and optional Point features for waypoints. Coordinates are longitude, then latitude.",
       examples: [tutorial.geoJson, `import { SurfaceType, type RouteConfig } from "react-route-profile/native";
@@ -173,9 +187,9 @@ ${tutorial.routeConfig}`],
     },
     {
       title: "Open the map from a button",
-      description: "Mount RouteMap when the button is pressed. The map opens fullscreen by default. Use onClose to dismiss it and return to the intro screen.",
+      description: "Mount RouteMap when the button is pressed. Pass React Native’s Modal as OverlayComponent to open above the app. Use onClose to dismiss it and return to the intro screen.",
       examples: [`import { useState } from "react";
-import { Button } from "react-native";
+import { Button, Modal } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { RouteMap, type RouteConfig } from "react-route-profile/native";
 
@@ -185,15 +199,16 @@ export function RouteScreen({ route }: { route: RouteConfig }) {
   return (
     <SafeAreaProvider>
       <Button title="Open route map" onPress={() => setMapOpen(true)} />
-      {mapOpen && <RouteMap route={route} onClose={() => setMapOpen(false)} />}
+      {mapOpen && <RouteMap OverlayComponent={Modal} route={route} onClose={() => setMapOpen(false)} />}
     </SafeAreaProvider>
   );
 }`],
     },
     {
       title: "Add a route picker and user location",
-      description: "For multiple routes, pass routes and renderRoutePicker. Render picker content in the provided fullscreen modal. Use selectedRouteId to identify the active route, onSelectRoute to select one, and onDismiss to close the picker. Pass your app’s current coordinates as userLocation to show the location marker and enable the center button.",
+      description: "For multiple routes, pass routes and renderRoutePicker. Your app chooses a fullscreen host with OverlayComponent. Use selectedRouteId to identify the active route, onSelectRoute to select one, and onDismiss to close the picker. Pass your app’s current coordinates as userLocation to show the location marker and enable the center button.",
       examples: [`<RouteMap
+  OverlayComponent={Modal}
   routes={myRoutes}
   renderRoutePicker={({ routes, selectedRouteId, onSelectRoute, onDismiss }) => (
     <ScrollView>

@@ -44,6 +44,7 @@ export function RouteMap<P extends Provider = "google">({ lang, ...props }: Rout
 const RouteMapContent = ({
   apiKey = "",
   provider = "google",
+  routeLineStyle,
   mapType,
   excludedMapTypes,
   showMapTypeControl,
@@ -54,7 +55,7 @@ const RouteMapContent = ({
   style,
   theme = defaultTheme,
 }: Omit<RouteMapProps, "lang">) => {
-  const types = useMapType(provider, { mapType, excludedMapTypes, showMapTypeControl, onMapTypeChange });
+  const types = useMapType(provider, { mapType, routeLineStyle, excludedMapTypes, showMapTypeControl, onMapTypeChange });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const isMapFullscreen = useRouteMapFullscreen(rootRef);
   const { isHorizontal } = useOrientation(isMapFullscreen);
@@ -99,7 +100,7 @@ const RouteMapContent = ({
           style={containerStyle}
         >
           {provider !== "google" ? (
-            <MapboxCanvas provider={provider} styleURL={types.styleURL} terrain={types.terrain} hideControls={isChartExpanded} route={route} prepared={prepared} height={isMapFullscreen ? "100%" : height}
+            <MapboxCanvas textured={types.textured} provider={provider} styleURL={types.styleURL} terrain={types.terrain} hideControls={isChartExpanded} route={route} prepared={prepared} height={isMapFullscreen ? "100%" : height}
               isHorizontal={isHorizontal} />
           ) : (
             <Wrapper
@@ -111,8 +112,8 @@ const RouteMapContent = ({
                 />
               )}
             >
-              <GoogleMapCanvas mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
-              onGoogleTypeChange={types.onGoogleTypeChange} route={route} lines={prepared.lines} height={height} isHorizontal={isHorizontal} />
+              <GoogleMapCanvas textured={types.textured} mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
+              onGoogleTypeChange={types.onGoogleTypeChange} route={route} lines={prepared.lines} maxDistance={prepared.maxDistance} height={height} isHorizontal={isHorizontal} />
             </Wrapper>
           )}
           {types.control && !isChartExpanded && <MapTypeControl {...types.control} />}

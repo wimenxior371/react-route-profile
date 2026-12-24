@@ -1,7 +1,7 @@
 import { availableProviders } from "@rrp/example-route";
 import { useMemo, useState } from "react";
 import ReactDOM from "react-dom/client";
-import { GoogleMapType, MapboxMapType, type MapType, useMapHeader } from "react-route-profile";
+import { GoogleMapType, MapboxMapType, RouteLineStyle, type MapType, useMapHeader } from "react-route-profile";
 import { Element } from "react-scroll";
 import type { MapboxProvider, PartialTheme } from "react-route-profile";
 import { ExampleHeader } from "./ExampleHeader";
@@ -59,6 +59,12 @@ function App() {
   const [useMapbox, setUseMapbox] = useState(Boolean(mapbox.accessToken));
   const [mapboxStyle, setMapboxStyle] = useState<MapType>(MapboxMapType.Outdoors3D);
   const [googleType, setGoogleType] = useState<MapType>(GoogleMapType.Satellite);
+  const [lineStyles, setLineStyles] = useState({ google: RouteLineStyle.Solid, mapbox: RouteLineStyle.Textured });
+  const providerKey = useMapbox ? "mapbox" : "google";
+  const routeLineStyle = lineStyles[providerKey];
+  function onLineStyleChange(style: RouteLineStyle) {
+    setLineStyles(previous => ({ ...previous, [providerKey]: style }));
+  }
   const mapType = useMapbox ? mapboxStyle : googleType;
   const onMapTypeChange = useMapbox ? setMapboxStyle : setGoogleType;
   const [themeKey, setThemeKey] = useState<keyof typeof themes>("default");
@@ -75,6 +81,8 @@ function App() {
         useMapbox={useMapbox}
         onProviderChange={setUseMapbox}
         mapStyle={mapType}
+        routeLineStyle={routeLineStyle}
+        onLineStyleChange={onLineStyleChange}
         onStyleChange={onMapTypeChange}
         themeKey={themeKey}
         themeKeys={Object.keys(themes)}
@@ -84,7 +92,7 @@ function App() {
       {!providers.length ? (
         <p role="status">Set VITE_MAPBOX_ACCESS_TOKEN or VITE_GOOGLE_MAPS_API_KEY in example/.env.local and restart Vite.</p>
       ) : isHeaderReady ? (
-        <ExampleMap provider={useMapbox ? mapbox : "google"} mapType={mapType}
+        <ExampleMap provider={useMapbox ? mapbox : "google"} mapType={mapType} routeLineStyle={routeLineStyle}
           onMapTypeChange={onMapTypeChange} apiKey={apiKey} mapHeight={mapHeight} theme={theme} />
       ) : null}
 

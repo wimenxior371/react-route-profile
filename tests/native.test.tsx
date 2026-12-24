@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { act, forwardRef, useImperativeHandle, useLayoutEffect, type ReactNode } from "react";
+import { act, createContext, forwardRef, useImperativeHandle, useLayoutEffect, type ReactNode } from "react";
 import { mount } from "./dom";
 import { points, route } from "./fixture";
+import { previewHeading } from "../packages/react-route-profile/src/useRouteCamera";
 import { createProfilePath } from "../packages/react-route-profile/src/profilePath";
 
 let dimensions = { width: 390, height: 820 };
 let chartSize = { width: 360, height: 180 };
 const setCamera = mock();
+const animateCamera = mock();
 const setBarStyle = mock();
 const setMarkerCoordinates = mock();
 let reduceMotion = true;
@@ -58,7 +60,8 @@ let closeModal: () => void;
 
 mock.module("react-native", () => ({
   Alert: { alert: mock() },
-  Switch: () => null,
+  Switch: ({ accessibilityLabel, value, onValueChange }: { accessibilityLabel: string; value: boolean; onValueChange: (enabled: boolean) => void }) =>
+    <button role="switch" aria-label={accessibilityLabel} aria-checked={value} onClick={() => onValueChange(!value)} />,
   AccessibilityInfo: {
     isReduceMotionEnabled: async () => reduceMotion,
     addEventListener: () => ({ remove() {} }),
@@ -107,6 +110,7 @@ mock.module("react-native", () => ({
 }));
 
 mock.module("react-native-safe-area-context", () => ({
+  SafeAreaInsetsContext: createContext({ top: 24, left: 8, bottom: 0, right: 0 }),
   SafeAreaProvider({ children }: NativeProps) { return <div>{children}</div>; },
   SafeAreaView({ children }: NativeProps) { return <div data-safe-area="true">{children}</div>; },
 }));
@@ -116,15 +120,15 @@ mock.module("react-native-maps", () => ({
   default: forwardRef(({ children, ...props }: MapProps, ref) => {
     camera = props;
     useLayoutEffect(() => { mountedCamera = props.initialCamera; }, []);
-    useImperativeHandle(ref, () => ({ setCamera, getCamera }), []);
+    useImperativeHandle(ref, () => ({ setCamera, animateCamera, getCamera }), []);
     return <div data-provider={props.provider}>{children}</div>;
   }),
   Marker: forwardRef(({ coordinate, children, title, accessibilityLabel, onPress }: NativeProps & { title?: string; onPress: () => void }, ref) => {
     useImperativeHandle(ref, () => ({ setCoordinates: setMarkerCoordinates }), []);
     return <div data-marker={title ?? accessibilityLabel ?? "active"} data-callout={title} data-latitude={coordinate?.latitude} onClick={onPress}>{children}</div>;
   }),
-  Polyline({ coordinates }: { coordinates: unknown[] }) {
-    return <div data-polyline={coordinates.length} />;
+  Polyline({ coordinates, strokeColor, lineDashPattern }: { coordinates: unknown[]; strokeColor: string; lineDashPattern?: number[] }) {
+    return <div data-polyline={coordinates.length} data-stroke={strokeColor} data-dash={lineDashPattern?.join(",")} />;
   },
 }));
 
@@ -145,15 +149,21 @@ mock.module("react-native-svg", () => ({
 
 const nativeProfile = await import("../packages/react-route-profile/src/native");
 const {
-  RouteMap, theme, SurfaceType, GoogleMapType, MapboxMapType, mapboxOfflinePackOptions,
+  theme, SurfaceType, RouteLineStyle, GoogleMapType, MapboxMapType, mapboxOfflinePackOptions,
   downloadMapboxOfflineRegion, downloadMapboxOfflineRegions, getDownloadedMapboxRegions, getMapboxOfflineRegionStatus,
 } = nativeProfile;
+const { Modal } = await import("react-native");
+function RouteMap(props: React.ComponentProps<typeof nativeProfile.RouteMap>) {
+  return <nativeProfile.RouteMap OverlayComponent={Modal} {...props} />;
+}
 mock.module("react-route-profile/native", () => nativeProfile);
+const { MapStylePicker } = await import("../example-native/MapStylePicker");
 const { estimatedSize, useOfflineMap, offlineRegion: savedRegion } = await import("../example-native/OfflineMap");
 let view: ReturnType<typeof mount>;
 
 beforeEach(() => {
   setCamera.mockClear();
+  animateCamera.mockClear();
   setBarStyle.mockClear();
   setMarkerCoordinates.mockClear();
   reduceMotion = true;
@@ -166,10 +176,41 @@ beforeEach(() => {
 
 afterEach(async () => { await view.unmount(); });
 
+function profileTouch(x: number) {
+  return { nativeEvent: { locationX: x, locationY: 60, pageX: x, pageY: 60 } };
+}
+
+async function tapProfile(x: number) {
+  await act(async () => {
+    controls.onResponderGrant?.(profileTouch(x));
+    controls.onResponderRelease?.(profileTouch(x));
+  });
+}
+
+async function startDrag(x: number) {
+  await act(async () => {
+    controls.onResponderGrant?.(profileTouch(x - 12));
+    controls.onResponderMove?.(profileTouch(x));
+  });
+}
+
 test("the native import guard gives the correct entry point", async () => {
   await expect(import("../packages/react-route-profile/src/native-import-error")).rejects.toThrow(
     'import { RouteMap } from "react-route-profile/native";',
   );
+});
+
+test("Google lines default to blue and toggle surface patterns independently of the profile", async () => {
+  const strokes = () => Array.from(view.container.querySelectorAll("[data-polyline]"), line => line.getAttribute("data-stroke"));
+  await view.render(<RouteMap route={route} />);
+  expect(strokes()).toEqual([theme.colors.primaryMuted]);
+  await view.render(<RouteMap route={route} routeLineStyle={RouteLineStyle.Textured} />);
+  expect(strokes()).toEqual([theme.tooltip.background, "#050505", "#b49159", "#fff", "#886739"]);
+  expect(view.container.querySelector("[data-dash]")).toBeTruthy();
+  await view.render(<RouteMap route={{ ...route, surface: undefined }} routeLineStyle={RouteLineStyle.Textured} />);
+  expect(strokes()).toEqual([theme.tooltip.background]);
+  await view.render(<RouteMap route={route} routeLineStyle={RouteLineStyle.Solid} />);
+  expect(strokes()).toEqual([theme.colors.primaryMuted]);
 });
 
 test("uses Google Maps, the shared route and textures, and the orientation-specific zoom", async () => {
@@ -201,7 +242,7 @@ test("native Google map picker maps Roadmap to standard and allows a route witho
     view.container.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!.click();
   });
   await tap("Map style");
-  expect(view.container.querySelector("[role='dialog'] [role='dialog']")?.getAttribute("data-presentation")).toBe("overFullScreen");
+  expect(view.container.querySelector("[role='dialog'] [role='dialog']")).toBeNull();
   await tap("Roadmap");
   expect(camera.mapType).toBe("standard");
   expect(onChange).toHaveBeenCalledWith(GoogleMapType.Roadmap);
@@ -250,7 +291,7 @@ test("starts at the on-route location and merges the location and profile marker
   expect(view.container.querySelectorAll("[data-marker='Your location']")).toHaveLength(1);
   expect(view.container.querySelector("[data-marker='active']")).toBeNull();
 
-  await act(async () => controls.onResponderGrant?.({ nativeEvent: { locationX: 350 } }));
+  await tapProfile(350);
   expect(view.container.querySelector("[data-marker='Your location']")?.getAttribute("data-latitude")).toBe("49");
   expect(view.container.querySelector("[data-marker='active']")?.getAttribute("data-latitude")).toBe("50");
 
@@ -307,7 +348,7 @@ test("keeps the elevation line above the strips and reserves height only for str
 
 test("taps the native surface strip for its label without moving the selected point", async () => {
   await view.render(<RouteMap route={route} defaultFullscreen={false} />);
-  await act(async () => controls.onResponderGrant?.({ nativeEvent: { locationX: 350 } }));
+  await tapProfile(350);
   expect(controls.accessibilityValue?.now).toBe(points[2].distance);
   setCamera.mockClear();
 
@@ -356,14 +397,14 @@ test("synchronizes chart gestures, map taps, and accessible chart actions", asyn
   const active = () => view.container.querySelector("[data-marker='active']")?.getAttribute("data-latitude");
   expect(active()).toBeUndefined();
   expect(controls.onStartShouldSetResponder?.()).toBe(true);
-  await act(async () => { controls.onResponderGrant?.({ nativeEvent: { locationX: 210 } }); });
+  await tapProfile(210);
   expect(active()).toBe("49");
   expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 49, longitude: 21 } });
   const header = view.container.querySelector("button[aria-label='Expand route profile']")?.parentElement;
   expect(header?.textContent).toContain("2 km 200 m · Elevation: 800 m · Ridge");
   expect(header?.textContent).toContain("Asphalt (0 km - 2.4 km) · A12 (0 km - 4 km)");
   expect(view.container.textContent?.match(/Elevation: 800 m/g)).toHaveLength(1);
-  await act(async () => { controls.onResponderMove?.({ nativeEvent: { locationX: 360 } }); });
+  await startDrag(360);
   expect(active()).toBe("50");
   expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 50, longitude: 22 } });
   expect(view.container.textContent).toContain("Natural");
@@ -377,7 +418,38 @@ test("synchronizes chart gestures, map taps, and accessible chart actions", asyn
   await act(async () => { view.container.querySelector("[data-marker='Ridge']")?.click(); });
   expect(active()).toBe("49");
   expect(controls.accessibilityValue?.now).toBe(points[1].distance);
+  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 49, longitude: 21 } });
+  expect(animateCamera).not.toHaveBeenCalled();
+});
+
+test("preview bearing ignores jitter across north and responds to accumulated turns", () => {
+  expect(previewHeading(undefined, 2)).toBe(2);
+  expect(previewHeading(359, 3)).toBe(359);
+  expect(previewHeading(3, 359)).toBe(3);
+  let heading = 0;
+  for (const target of [1, 359, 1, 2, 3, 4, 5]) heading = previewHeading(heading, target);
+  expect(heading).toBe(0);
+  expect(previewHeading(heading, 6)).toBeCloseTo(1.2);
+  expect(previewHeading(heading, 354)).toBeCloseTo(358.8);
+  expect(previewHeading(heading, 90)).toBe(90);
+  expect(previewHeading(heading, 180)).toBe(180);
+});
+
+test("small pivot movements update the marker while the camera waits for accumulated movement", async () => {
+  const samples = points.map((point, index) => ({ ...point, lat: 48 + index / 111195, lng: 20 }));
+  const shortRoute = { ...route, geoJson: { features: [{
+    geometry: { type: "LineString", coordinates: samples.map(({ lng, lat }) => [lng, lat]) },
+    properties: { elevationProfile: { points: samples } },
+  }] } };
+  await view.render(<RouteMap route={shortRoute} defaultFullscreen={false} />);
+  await startDrag(60);
+  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 48, longitude: 20 } });
+  setCamera.mockClear();
+  await act(async () => controls.onResponderMove?.(profileTouch(210)));
   expect(setCamera).not.toHaveBeenCalled();
+  expect(setMarkerCoordinates.mock.calls.at(-1)?.[0].latitude).toBeCloseTo(samples[1].lat, 8);
+  await act(async () => controls.onResponderMove?.(profileTouch(360)));
+  expect(setCamera.mock.calls.at(-1)?.[0].center.latitude).toBeCloseTo(samples[2].lat, 8);
 });
 
 test("automatic heading looks 1.5 km along the path and keeps the final approach", () => {
@@ -464,10 +536,10 @@ test("moves the marker along the route bend while the camera stays within its la
   try {
     reduceMotion = false;
     await view.render(<RouteMap route={bend} defaultFullscreen={false} />);
-    await act(async () => controls.onResponderGrant?.({ nativeEvent: { locationX: 60 } }));
+    await startDrag(60);
     setCamera.mockClear();
-    await act(async () => controls.onResponderMove?.({ nativeEvent: { locationX: 210 } }));
-    await act(async () => controls.onResponderMove?.({ nativeEvent: { locationX: 360 } }));
+    await act(async () => controls.onResponderMove?.(profileTouch(210)));
+    await act(async () => controls.onResponderMove?.(profileTouch(360)));
     expect(frames.size).toBe(1);
     frameClock = performance.now();
 
@@ -492,13 +564,13 @@ test("moves the marker along the route bend while the camera stays within its la
     expect(setMarkerCoordinates).toHaveBeenLastCalledWith({ latitude: 50, longitude: 22 });
     expect(setCamera.mock.calls.at(-1)?.[0].center.longitude).toBeCloseTo(22, 8);
 
-    await act(async () => controls.onResponderMove?.({ nativeEvent: { locationX: 210 } }));
+    await act(async () => controls.onResponderMove?.(profileTouch(210)));
     frameClock = performance.now();
     await advanceFrame(130);
     expect(setMarkerCoordinates).toHaveBeenLastCalledWith({ latitude: 50, longitude: 20 });
     expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 50, longitude: 20 } });
 
-    await act(async () => controls.onResponderMove?.({ nativeEvent: { locationX: 360 } }));
+    await act(async () => controls.onResponderMove?.(profileTouch(360)));
     await act(async () => camera.onTouchStart());
     expect(frames.size).toBe(0);
   } finally {
@@ -590,7 +662,7 @@ test("keeps longer profiles compact and moves the cursor from start to finish as
 
 test("keeps selection when opening and dismissing the localized expanded chart", async () => {
   await view.render(<RouteMap route={route} defaultFullscreen={false} lang="de" />);
-  await act(async () => { controls.onResponderGrant?.({ nativeEvent: { locationX: 210 } }); });
+  await tapProfile(210);
   const expand = view.container.querySelector("button[aria-label='Routenprofil erweitern']")!;
   const collapse = expand.previousElementSibling as HTMLButtonElement;
   expect(collapse.getAttribute("aria-label")).toBe("Routenprofil einklappen");
@@ -764,7 +836,7 @@ test("centers and changes routes from the expanded profile", async () => {
       <button aria-label="Pick second route" onClick={() => onSelectRoute(secondRoute.id)} />
     )} />);
   await act(async () => button("Expand route profile")?.click());
-  await act(async () => controls.onResponderGrant?.({ nativeEvent: { locationX: 350 } }));
+  await tapProfile(350);
 
   setCamera.mockClear();
   const center = profileHeader()?.querySelector<HTMLElement>("button[aria-label='Center on my location']");
@@ -1079,6 +1151,8 @@ test("offline packs use Mapbox coordinate order, style and distinct region ident
 test("Mapbox shares the native chart, camera, route points and fullscreen state", async () => {
   let mapbox: {
     styleURL: string;
+    logoPosition: { top: number; left: number };
+    attributionPosition: { top: number; left: number };
     onDidFinishLoadingMap: () => void;
     onMapIdle: () => void;
     onCameraChanged: (event: object) => void;
@@ -1099,12 +1173,17 @@ test("Mapbox shares the native chart, camera, route points and fullscreen state"
     }),
     RasterDemSource: ({ id, url, children }: NativeProps & { id: string; url: string }) =>
       <div data-dem={id} data-url={url}>{children}</div>,
-    HillshadeLayer: ({ sourceID, belowLayerID }: { sourceID: string; belowLayerID: string }) =>
-      <span data-shade={sourceID} data-below={belowLayerID} />,
+    HillshadeLayer: ({ sourceID, belowLayerID, style }: { sourceID: string; belowLayerID: string; style: object }) =>
+      <span data-shade={sourceID} data-below={belowLayerID} data-style={JSON.stringify(style)} />,
     Terrain: ({ sourceID, style }: { sourceID: string; style: { exaggeration: number } }) =>
       <span data-source={sourceID} data-exaggeration={style.exaggeration} />,
     ShapeSource: ({ id, children }: NativeProps & { id: string }) => <div data-shape={id}>{children}</div>,
-    LineLayer: ({ style }: { style: { lineColor: string } }) => <div data-track-color={style.lineColor} />,
+    Images: ({ images }: { images: Record<string, { uri: string }> }) =>
+      <span data-images={Object.keys(images).filter(id => images[id].uri).join(",")} />,
+    LineLayer: ({ id, aboveLayerID, style, filter }: {
+      id: string; aboveLayerID?: string; filter?: unknown[]; style: { lineColor?: string; lineWidth: number; linePattern?: string[] };
+    }) => <div data-line={id} data-above={aboveLayerID} data-filter={JSON.stringify(filter)} data-track-color={style.lineColor}
+      data-width={style.lineWidth} data-pattern={style.linePattern?.join(",")} />,
     MarkerView: ({ children, coordinate }: { children: ReactNode; coordinate: number[] }) =>
       <div data-pin={coordinate.join(",")}>{children}</div>,
     CircleLayer: () => null,
@@ -1115,44 +1194,66 @@ test("Mapbox shares the native chart, camera, route points and fullscreen state"
   expect(view.container.textContent).toContain("public access token");
   await view.render(<RouteMap route={route} provider={provider} onMapReady={onReady} />);
   expect(setAccessToken).toHaveBeenCalledWith("pk.native");
-  const trackColor = () => view.container.querySelector("[data-track-color]")?.getAttribute("data-track-color");
+  // iOS supplies its own safe area and pads the glyph within a larger button.
+  expect(mapbox.logoPosition).toEqual({ top: 74, left: 10 });
+  expect(mapbox.attributionPosition).toEqual({ top: 53, left: 88 });
+  const trackColor = () => view.container.querySelector('[data-line="track"]')?.getAttribute("data-track-color");
+  const centerline = () => view.container.querySelector('[data-shape="route"] [data-line="track-center"]');
   expect(trackColor()).toBe(theme.tooltip.background);
   expect(view.container.querySelector("[data-dem]")).toBeTruthy();
+  await view.render(<RouteMap route={route} provider={provider} routeLineStyle={RouteLineStyle.Solid} />);
+  expect(trackColor()).toBe(theme.colors.primaryMuted);
+  expect(view.container.querySelector("[data-dem]")).toBeTruthy();
+  expect(centerline()).toBeNull();
+  expect(view.container.querySelector("[data-images], [data-pattern]")).toBeNull();
+  await view.render(<RouteMap route={route} provider={provider} mapType={MapboxMapType.Streets} />);
+  expect(trackColor()).toBe(theme.tooltip.background);
   const cameraLimits = () => JSON.parse(view.container.querySelector("[data-limits]")!.getAttribute("data-limits")!);
-  const switchProvider = mock();
-  const providerSwitch = <button aria-label="Switch provider" onClick={switchProvider}>Switch</button>;
   const offlineRegions = [offlineRegion, { ...offlineRegion, mapType: MapboxMapType.Outdoors3D, maxZoom: 12 }];
   await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegions }}
     mapType={MapboxMapType.Outdoors} showMapTypeControl />);
   expect(view.container.querySelector("[data-dem]")).toBeNull();
+  expect(centerline()).toBeNull();
+  expect(view.container.querySelector("[data-images]")?.getAttribute("data-images")).toBe("rrp-surface-asphalt,rrp-surface-natural");
+  expect(view.container.querySelector("[data-pattern]")?.getAttribute("data-above")).toBe("track");
+  const asphalt = view.container.querySelector('[data-line="track-asphalt-center"]');
+  expect(asphalt?.getAttribute("data-above")).toBe("track-surface");
+  expect(asphalt?.getAttribute("data-filter")).toBe(JSON.stringify(["==", ["get", "pattern"], "rrp-surface-asphalt"]));
+  expect(asphalt?.getAttribute("data-width")).toBe("1");
+  expect(asphalt?.getAttribute("data-track-color")).toBe("#fff");
   expect(cameraLimits().maxZoomLevel).toBe(14);
   await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegions }}
     mapType={MapboxMapType.Light} showMapTypeControl />);
   expect(view.container.querySelector("[data-dem]")).toBeTruthy();
   expect(cameraLimits().maxZoomLevel).toBe(12);
-  const mode = { toggle: true, label: "Offline mode", onSelect: mock(), selected: true };
-  await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegions, offlineOption: mode }}
-    providerSwitch={providerSwitch} excludedMapTypes={[MapboxMapType.Outdoors3D]} showMapTypeControl />);
+  const choose = mock();
+  await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegions }}
+    excludedMapTypes={[MapboxMapType.Outdoors3D]} showMapTypeControl onMapTypeChange={choose}
+    renderMapTypePicker={({ options, select, current }) => (
+      <button data-custom-picker onClick={() => select(options[0].id)}>{current?.label} ({options.length})</button>
+    )} />);
+  await act(async () => view.container.querySelector<HTMLElement>('button[aria-label="Map style"]')!.click());
+  const custom = view.container.querySelector<HTMLElement>("[data-custom-picker]")!;
+  expect(custom.textContent).toBe("Outdoors (1)");
+  await act(async () => custom.click());
+  expect(choose).toHaveBeenCalledWith(MapboxMapType.Outdoors);
+  expect(view.container.querySelector("[data-custom-picker]")).toBeNull();
+  await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegions }}
+    excludedMapTypes={[MapboxMapType.Outdoors3D]} showMapTypeControl />);
   expect(view.container.querySelector("[data-dem]")).toBeNull();
   await act(async () => view.container.querySelector<HTMLElement>('button[aria-label="Map style"]')!.click());
   expect(view.container.querySelector('[aria-label="Outdoors"]')).toBeTruthy();
   expect(view.container.querySelector('[aria-label="3D Outdoors"]')).toBeNull();
   expect(view.container.querySelector('[aria-label="Streets"]')).toBeNull();
-  expect(view.container.textContent).toContain("Offline mode");
-  await act(async () => view.container.querySelector<HTMLElement>('[aria-label="Switch provider"]')!.click());
-  expect(switchProvider).toHaveBeenCalledTimes(1);
-  await view.render(<RouteMap route={route} provider="google" providerSwitch={providerSwitch}
+  await view.render(<RouteMap route={route} provider="google"
     excludedMapTypes={[GoogleMapType.Hybrid]} showMapTypeControl />);
   expect(view.container.querySelector('[aria-label="Roadmap"]')).toBeTruthy();
   expect(view.container.querySelector('[aria-label="Hybrid"]')).toBeNull();
-  expect(view.container.textContent).not.toContain("Offline mode");
-  await act(async () => closeModal());
+  await act(async () => view.container.querySelector<HTMLElement>('button[aria-label="Map style"]')!.click());
   const selectStyle = mock();
-  const selectSaved = mock();
-  const offlineOption = { label: "Outdoors offline", selected: true, onSelect: selectSaved };
-  await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegion, offlineOption }}
+  await view.render(<RouteMap route={route} provider={{ ...provider, offlineRegion }}
     theme={{ colors: { primaryMuted: "#dc2626" }, map: { outdoorsRouteColor: "#7c3aed" } }}
-    appearance={{ mapTypePickerFullscreen: true }} onMapTypeChange={selectStyle} showMapTypeControl />);
+    onMapTypeChange={selectStyle} showMapTypeControl />);
   expect(trackColor()).toBe("#7c3aed");
   expect(mapbox.styleURL).toBe(mapboxOfflinePackOptions(offlineRegion).styleURL);
   expect(cameraLimits()).toMatchObject({
@@ -1162,18 +1263,9 @@ test("Mapbox shares the native chart, camera, route points and fullscreen state"
     view.container.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!.click();
   });
   await tap("Map style");
-  const selector = view.container.querySelector("[role='dialog'] [role='dialog']");
-  expect(selector?.getAttribute("data-presentation")).toBe("fullScreen");
-  expect(selector?.querySelector("[data-safe-area]")).toBeTruthy();
-  const labels = [...selector!.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
-  expect(labels.slice(1, 4)).toEqual(["3D Outdoors", "3D Satellite Streets", "Outdoors offline"]);
-  expect(selector?.querySelector("[aria-label='Outdoors offline']")?.textContent).toContain("✓");
-  expect(selector?.querySelector("[aria-label='Outdoors']")?.textContent).not.toContain("✓");
-  await tap("Outdoors offline");
-  expect(selectSaved).toHaveBeenCalledTimes(1);
-  expect(selectStyle).not.toHaveBeenCalled();
+  expect(view.container.querySelector("[aria-label='Outdoors']")?.textContent).toContain("✓");
+  expect(view.container.querySelector("[aria-label='3D Outdoors']")?.textContent).not.toContain("✓");
   expect(view.container.querySelector("[role='dialog'] [role='dialog']")).toBeNull();
-  await tap("Map style");
   expect(view.container.querySelector('[aria-label="Reset north up"]')).toBeNull();
   await tap("3D Outdoors");
   expect(selectStyle).toHaveBeenCalledWith(MapboxMapType.Outdoors3D);
@@ -1181,7 +1273,22 @@ test("Mapbox shares the native chart, camera, route points and fullscreen state"
   expect(cameraLimits().maxBounds).toBeUndefined();
   expect(trackColor()).toBe("#7c3aed");
   expect(view.container.querySelector("[data-dem]")).toBeTruthy();
-  expect(view.container.querySelector('[data-shade="rrp-hillshade-dem"]')?.getAttribute("data-below")).toBe("track");
+  expect(view.container.querySelector("[data-images]")?.getAttribute("data-images")).toBe("rrp-surface-asphalt,rrp-surface-natural");
+  const texture = view.container.querySelector('[data-shape="route-surfaces"] [data-line="track-surface"]');
+  expect(texture?.getAttribute("data-above")).toBe("track-center");
+  expect(texture?.getAttribute("data-pattern")).toBe("get,pattern");
+  expect(texture?.getAttribute("data-width")).toBe("6");
+  expect(centerline()?.getAttribute("data-above")).toBe("track");
+  expect(centerline()?.getAttribute("data-track-color")).toBe("#fff");
+  expect(centerline()?.getAttribute("data-width")).toBe("1");
+  const shade = view.container.querySelector('[data-shade="rrp-hillshade-dem"]');
+  expect(shade?.getAttribute("data-below")).toBe("track");
+  expect(JSON.parse(shade!.getAttribute("data-style")!)).toMatchObject({
+    hillshadeExaggeration: 1,
+    hillshadeIlluminationDirection: 315,
+    hillshadeShadowColor: "#071321",
+    hillshadeHighlightColor: "rgba(255, 247, 214, 0.55)",
+  });
   await tap("Automatic route heading");
   expect(setCamera.mock.calls.at(-1)?.[0].heading).toBeGreaterThan(25);
   expect(setCamera.mock.calls.at(-1)?.[0].heading).toBeLessThan(40);
@@ -1197,13 +1304,22 @@ test("Mapbox shares the native chart, camera, route points and fullscreen state"
   expect(mapbox.styleURL).toBe("mapbox://styles/mapbox/satellite-streets-v12");
   expect(cameraLimits().maxBounds).toBeUndefined();
   expect(view.container.querySelector("[data-shade]")).toBeNull();
+  expect(view.container.querySelector("[data-pattern]")).toBeTruthy();
+  expect(centerline()?.getAttribute("data-width")).toBe("1");
   const dem = view.container.querySelector('[data-dem="rrp-terrain-dem"]');
   expect(dem?.getAttribute("data-url")).toBe("mapbox://mapbox.mapbox-terrain-dem-v1");
   expect(dem?.querySelector('[data-source="rrp-terrain-dem"]')?.getAttribute("data-exaggeration")).toBe("1.5");
   expect(setCamera).toHaveBeenCalledWith(expect.objectContaining({ pitch: 55 }));
   await tap("Automatic route heading");
   const initial = setCamera.mock.calls.at(-1)?.[0].heading;
+  expect(initial).toBeGreaterThan(25);
+  setCamera.mockClear();
   await act(async () => mapbox.onPress({ geometry: { type: "Point", coordinates: [22, 50] } }));
+  // Reduced motion recenters immediately. A half-degree turn stays inside the dead band.
+  expect(setCamera).toHaveBeenCalledTimes(1);
+  expect(setCamera).toHaveBeenCalledWith(expect.objectContaining({ centerCoordinate: [22, 50], animationDuration: 0 }));
+  await tap("Automatic route heading");
+  await tap("Automatic route heading");
   expect(setCamera.mock.calls.at(-1)?.[0].heading).not.toBe(initial);
   await tap("Reset north up");
   expect(setCamera).toHaveBeenLastCalledWith({ heading: 0, animationDuration: 0 });
@@ -1215,6 +1331,8 @@ test("Mapbox shares the native chart, camera, route points and fullscreen state"
   expect(selectStyle).toHaveBeenCalledWith(MapboxMapType.Streets);
   expect(cameraLimits().maxBounds).toBeUndefined();
   expect(mapbox.styleURL).toBe("mapbox://styles/mapbox/streets-v12");
+  expect(centerline()).toBeNull();
+  expect(view.container.querySelector("[data-pattern]")?.getAttribute("data-above")).toBe("track");
   expect(trackColor()).toBe("#dc2626");
   expect(view.container.querySelector("button[aria-label='Map style']")).toBeTruthy();
   await view.render(<RouteMap route={route} provider={provider} mapType={MapboxMapType.Outdoors}
@@ -1237,7 +1355,7 @@ test("Mapbox shares the native chart, camera, route points and fullscreen state"
   expect(onReady).toHaveBeenCalledTimes(1);
   await act(async () => mapbox.onPress({ geometry: { type: "Point", coordinates: [20, 48] } }));
   expect(view.container.querySelector("[data-shape='cursor']")).toBeTruthy();
-  await act(async () => controls.onResponderGrant?.({ nativeEvent: { locationX: 350 } }));
+  await tapProfile(350);
   expect(setCamera).toHaveBeenCalledWith(expect.objectContaining({ centerCoordinate: [22, 50] }));
   await act(async () => mapbox.onCameraChanged({ properties: { center: [20, 48], zoom: 13, heading: 0, pitch: 0 } }));
   await act(async () => closeModal());
@@ -1262,4 +1380,234 @@ test("Mapbox shares the native chart, camera, route points and fullscreen state"
   expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({ centerCoordinate: [20, 48], zoomLevel: 12 }));
   await act(async () => { mapbox.onMapIdle(); mapbox.onMapIdle(); });
   expect(ready).toHaveBeenCalledTimes(2);
+
+  const { Platform } = await import("react-native");
+  const original = Platform.OS;
+  try {
+    Object.assign(Platform, { OS: "android" });
+    await view.render(<RouteMap key="fullscreen" route={route} provider={provider} />);
+    expect(mapbox.logoPosition).toEqual({ top: 98, left: 18 });
+    expect(mapbox.attributionPosition).toEqual({ top: 98, left: 107 });
+    await view.render(<RouteMap key="embedded" route={route} provider={provider} defaultFullscreen={false}
+      mapInsets={{ top: 12, left: 4, bottom: 0, right: 0 }} />);
+    expect(mapbox.logoPosition).toEqual({ top: 86, left: 14 });
+    expect(mapbox.attributionPosition).toEqual({ top: 86, left: 103 });
+  } finally {
+    Object.assign(Platform, { OS: original });
+  }
+});
+
+
+test("standalone native maps keep a functional inline picker without a modal host", async () => {
+  expect("MapTypePicker" in nativeProfile).toBe(false);
+  expect("OfflineModeSwitch" in nativeProfile).toBe(false);
+  await view.render(<nativeProfile.RouteMap route={route} showMapTypeControl />);
+  await act(async () => view.container.querySelector<HTMLElement>('[aria-label="Map style"]')!.click());
+  expect(view.container.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => view.container.querySelector<HTMLElement>('[aria-label="Terrain"]')!.click());
+  expect(camera.mapType).toBe("terrain");
+});
+
+test("the example presents, dismisses and selects styles in its own modal", async () => {
+  const choose = mock();
+  const changeLine = mock();
+  await view.render(<RouteMap route={route} defaultFullscreen={false} showMapTypeControl onMapTypeChange={choose}
+    renderMapTypePicker={(props) => <MapStylePicker {...props} routeLineStyle={RouteLineStyle.Solid} onLineStyleChange={changeLine} providerSwitch={<span>App providers</span>} />} />);
+  const tap = (label: string) => act(async () => {
+    view.container.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click();
+  });
+  await tap("Map style");
+  expect(view.container.querySelector('[role="dialog"]')?.textContent).toContain("App providers");
+  await tap("Surface textures");
+  expect(changeLine).toHaveBeenCalledWith(RouteLineStyle.Textured);
+  expect(view.container.querySelector('[aria-label="None (route only)"]')).toBeNull();
+  for (const label of ["Satellite", "Roadmap", "Hybrid", "Terrain"]) {
+    expect(view.container.querySelector(`[role="dialog"] [aria-label="${label}"]`)).toBeTruthy();
+  }
+  expect(view.container.querySelector('[aria-label="Manage offline maps"]')).toBeNull();
+  await tap("Cancel");
+  expect(choose).not.toHaveBeenCalled();
+  expect(view.container.querySelector('[role="dialog"]')).toBeNull();
+  await tap("Map style");
+  await tap("Hybrid");
+  expect(choose).toHaveBeenCalledWith(GoogleMapType.Hybrid);
+  expect(camera.mapType).toBe("hybrid");
+  expect(view.container.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("the Mapbox style picker opens offline maps before the first download and returns to the same picker", async () => {
+  const { provider, manager, name } = offlineFixture();
+  const dismiss = mock();
+  const select = mock();
+  function Example() {
+    const offline = useOfflineMap(provider, MapboxMapType.Outdoors3D);
+    return <MapStylePicker routeLineStyle={RouteLineStyle.Textured} onLineStyleChange={mock()} options={offline.options} current={offline.current} select={select}
+      providerSwitch={null} offline={offline} onDismiss={dismiss} />;
+  }
+  const button = (label: string) => view.container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
+  const tap = (label: string) => act(async () => button(label)!.click());
+  await view.render(<Example />);
+  expect(view.container.textContent).not.toContain("Offline mode");
+  await tap("Manage offline maps");
+  expect(view.container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  expect(button("Download 3D Outdoors")).toBeTruthy();
+  expect(button("Manage offline maps")).toBeNull();
+  await tap("Close offline maps");
+  expect(button("3D Outdoors")?.textContent).toContain("✓");
+
+  manager.getPacks.mockResolvedValue([{ name, status: async () => ({ percentage: 100, completedResourceSize: 500 }) }]);
+  await tap("Manage offline maps");
+  expect(button("Remove 3D Outdoors")).toBeTruthy();
+  await act(async () => closeModal());
+  expect(view.container.textContent).toContain("Offline mode");
+  expect(button("Manage offline maps")).toBeTruthy();
+  expect(button("3D Outdoors")?.textContent).toContain("✓");
+  expect(manager.createPack).not.toHaveBeenCalled();
+  expect(manager.deletePack).not.toHaveBeenCalled();
+  expect(select).not.toHaveBeenCalled();
+  expect(dismiss).not.toHaveBeenCalled();
+  await tap("Cancel");
+  expect(dismiss).toHaveBeenCalledTimes(1);
+});
+
+test("native taps fly once on release, while drags and surface labels do not launch flights", async () => {
+  reduceMotion = false;
+  await view.render(<RouteMap route={route} defaultFullscreen={false} />);
+  await act(async () => controls.onResponderGrant?.(profileTouch(60)));
+  await act(async () => controls.onResponderMove?.(profileTouch(63)));
+  expect(setCamera).not.toHaveBeenCalled();
+  expect(animateCamera).not.toHaveBeenCalled();
+  await act(async () => controls.onResponderRelease?.(profileTouch(63)));
+  expect(animateCamera).toHaveBeenCalledTimes(1);
+  expect(animateCamera).toHaveBeenCalledWith(expect.objectContaining({ center: { latitude: 48, longitude: 20 } }),
+    { duration: 750 });
+  expect(controls.accessibilityValue?.now).toBe(0);
+  await tapProfile(60);
+  await startDrag(210);
+  await act(async () => controls.onResponderRelease?.(profileTouch(210)));
+  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 49, longitude: 21 } });
+  const surface = profileTouch(300);
+  surface.nativeEvent.locationY = Number(view.container.querySelector("rect[fill='url(#surface-asphalt)']")?.getAttribute("y")) + 2;
+  await act(async () => {
+    controls.onResponderGrant?.(surface);
+    controls.onResponderRelease?.(surface);
+  });
+  expect(animateCamera).toHaveBeenCalledTimes(1);
+  await act(async () => camera.onPress({ nativeEvent: { coordinate: { latitude: 50, longitude: 22 } } }));
+  await act(async () => view.container.querySelector<HTMLElement>("[data-marker='Ridge']")!.click());
+  expect(animateCamera).toHaveBeenCalledTimes(3);
+});
+
+function pivotFlightFixture() {
+  reduceMotion = false;
+  const pathPoints = points.map((p, i) => ({ ...p, lat: i === 2 ? 48.02 : 48, lng: i === 0 ? 20 : 20.04 }));
+  const bend = { ...route, geoJson: { features: [{
+    geometry: { type: "LineString", coordinates: pathPoints.map(p => [p.lng, p.lat]) },
+    properties: { elevationProfile: { points: pathPoints } },
+  }] } };
+  let mapbox: { onCameraChanged: (event: object) => void; onMapIdle: () => void };
+  const sdk = {
+    setAccessToken: mock(async () => null),
+    MapView({ children, ...handlers }: NativeProps & typeof mapbox) {
+      mapbox = handlers;
+      return <div>{children}</div>;
+    },
+    Camera: forwardRef((_, ref) => {
+      useImperativeHandle(ref, () => ({ setCamera }));
+      return null;
+    }),
+    RasterDemSource: () => null, Images: () => null, ShapeSource: () => null,
+    Terrain: () => null, LineLayer: () => null, CircleLayer: () => null, HillshadeLayer: () => null,
+  };
+  const provider = { type: "mapbox" as const, accessToken: "pk.native", sdk };
+  return {
+    render: (type = MapboxMapType.Outdoors3D, samples = pathPoints) => {
+      const feature = bend.geoJson.features[0];
+      const geoJson = { features: [{ ...feature, properties: { elevationProfile: { points: samples } } }] };
+      return view.render(<RouteMap route={{ ...bend, geoJson }} provider={provider} mapType={type} />);
+    },
+    pathPoints,
+    change: (heading: number, zoom = 12, center = [20.04, 48.001], isGestureActive = false) =>
+      act(async () => mapbox.onCameraChanged({
+        properties: { center, zoom, heading, pitch: 42 }, gestures: { isGestureActive },
+      })),
+    idle: () => act(async () => mapbox.onMapIdle()),
+  };
+}
+
+test("Mapbox flies to the pivot and automatically rotates in the same camera command", async () => {
+  const { render, change: atCorner } = pivotFlightFixture();
+  await render();
+  const toggle = () => act(async () => {
+    view.container.querySelector<HTMLElement>('[aria-label="Automatic route heading"]')!.click();
+  });
+  await toggle();
+  expect(setCamera.mock.calls.at(-1)?.[0].heading).toBeCloseTo(90);
+  await atCorner(175);
+  setCamera.mockClear();
+  await tapProfile(210);
+  expect(setCamera).toHaveBeenCalledTimes(1);
+  const flight = setCamera.mock.calls[0][0];
+  expect(flight.animationMode).toBe("easeTo");
+  expect(flight.levelFlight).toBe(true);
+  expect(flight.zoomLevel).toBe(12);
+  expect(flight.heading).toBeCloseTo(0);
+  expect(flight.centerCoordinate).toEqual([20.04, 48]);
+  expect(flight.pitch).toBeUndefined();
+  expect(flight.animationDuration).toBeGreaterThan(1000);
+  await atCorner(359);
+  await tapProfile(60);
+  await tapProfile(210);
+  expect(setCamera).toHaveBeenCalledTimes(3);
+  expect(setCamera.mock.calls.at(-1)?.[0].animationDuration).toBeLessThan(600);
+  await toggle();
+  await tapProfile(350);
+  expect(setCamera.mock.calls.at(-1)?.[0].heading).toBeUndefined();
+  expect(setCamera.mock.calls.at(-1)?.[0].animationMode).toBe("easeTo");
+  expect(setCamera.mock.calls.at(-1)?.[0].zoomLevel).toBe(12);
+});
+
+test("3D glides ignore all route elevations, including both endpoints", async () => {
+  const { render, change, pathPoints, idle } = pivotFlightFixture();
+  async function glide(start: number, ridge: number, finish: number) {
+    const samples = pathPoints.map((p, i) => ({ ...p, elevation: [start, ridge, finish][i] }));
+    await render(MapboxMapType.SatelliteStreets3D, samples);
+    await tapProfile(60);
+    await idle();
+    await change(0, 14, [20, 48]);
+    setCamera.mockClear();
+    await tapProfile(350);
+    expect(setCamera).toHaveBeenCalledTimes(1);
+    return setCamera.mock.calls[0][0];
+  }
+  const flat = await glide(400, 400, 400);
+  expect(flat).toMatchObject({ animationMode: "easeTo", levelFlight: true, zoomLevel: 14, centerCoordinate: [20.04, 48.02] });
+  expect(await glide(400, 3000, 400)).toEqual(flat);
+  expect(await glide(400, 400, 2200)).toEqual(flat);
+  expect(await glide(2200, 400, 400)).toEqual(flat);
+});
+
+test("interrupted Mapbox flights restore zoom but honor subsequent idle and gesture zooms", async () => {
+  const { render, change, idle } = pivotFlightFixture();
+  await render(MapboxMapType.Outdoors);
+  await change(0, 15);
+  await tapProfile(60);
+  await change(0, 11);
+  await tapProfile(210);
+  expect(setCamera.mock.calls.at(-1)?.[0]).toMatchObject({ animationMode: "flyTo", zoomLevel: 15 });
+  expect(setCamera.mock.calls.at(-1)?.[0].levelFlight).toBeUndefined();
+  await change(0, 10);
+  await startDrag(350);
+  expect(setCamera.mock.calls.at(-1)?.[0]).toMatchObject({ animationDuration: 0, zoomLevel: 15 });
+  expect(setCamera.mock.calls.at(-1)?.[0].levelFlight).toBeUndefined();
+  await change(0, 13);
+  await tapProfile(60);
+  expect(setCamera.mock.calls.at(-1)?.[0].zoomLevel).toBe(13);
+  await idle();
+  await change(0, 14);
+  await tapProfile(210);
+  expect(setCamera.mock.calls.at(-1)?.[0].zoomLevel).toBe(14);
+  await change(0, 16, [20, 48], true);
+  await tapProfile(350);
+  expect(setCamera.mock.calls.at(-1)?.[0].zoomLevel).toBe(16);
 });

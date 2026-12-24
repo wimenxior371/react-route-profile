@@ -1,16 +1,20 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import type Mapbox from "@rnmapbox/maps";
 import type { Camera, LatLng, MapViewProps } from "react-native-maps";
 import { useI18n } from "../i18n";
 import {
   mapboxRouteColor, mapboxShape, mapboxZoom, outdoorsHillshade, outdoorsStyleURL,
-  position, publicToken, terrain3D, type MapboxOptions,
+  position, publicToken, routeCenterline, terrain3D, type MapboxOptions,
 } from "../mapbox";
+import { asphaltPattern, mapboxSurfaceOverlay } from "../mapboxSurfaces";
+import type { RouteConfig } from "../types";
 import { MapboxMapType } from "../mapTypes";
+import { distanceBetweenCoordinates } from "../profilePath";
 import type { PreparedRoute } from "../prepareRoute";
+import { useAutomaticHeading } from "../useRouteCamera";
 import { useTheme } from "../theme-provider";
-import type { OfflineMapOption } from "./MapTypePicker";
 import { mapboxOfflinePackOptions, type MapboxOfflineRegion } from "./offlineRegion";
 import { waypointPin } from "./waypointPin";
 import type { MapHandle, MarkerHandle } from "./useProfileCamera";
@@ -21,8 +25,6 @@ export interface MapboxProvider extends MapboxOptions {
   offlineRegion?: MapboxOfflineRegion;
   /** Supply completed packs for the current area to restrict the picker and camera to saved styles. */
   offlineRegions?: readonly MapboxOfflineRegion[];
-  /** Optional saved map entry in the native layers menu. */
-  offlineOption?: OfflineMapOption;
 }
 
 type Props = {
@@ -30,14 +32,17 @@ type Props = {
   mapType?: MapboxMapType;
   styleURL: string;
   terrain: boolean;
+  textured: boolean;
   autoHeading?: number;
   onManualRotation: () => void;
   routeId: string;
+  surface?: RouteConfig["surface"];
   prepared: PreparedRoute;
   initialCamera: Camera;
   mapRef: RefObject<MapHandle | null>;
   markerRef: RefObject<MarkerHandle | null>;
   headingRef: RefObject<((heading: number) => void) | null>;
+  fullscreen: boolean;
   insets: MapViewProps["mapPadding"];
   onMapReady: MapViewProps["onMapReady"];
   onTouch: () => void;
@@ -73,7 +78,7 @@ export function MapboxCanvas({ provider, ...props }: Props) {
   return status === "ready" ? <LoadedMap {...props} provider={provider} onError={() => setFailedStyle(props.styleURL)} /> : null;
 }
 
-function LoadedMap({ provider, mapType, styleURL, terrain, routeId, prepared, initialCamera, mapRef, markerRef, headingRef, insets, onMapReady,
+function LoadedMap({ provider, mapType, styleURL, terrain, textured, routeId, surface, prepared, initialCamera, mapRef, markerRef, headingRef, fullscreen, insets, onMapReady,
   autoHeading, onManualRotation, onTouch, onSelect, location, cursor, onError }: Props & { onError: () => void }) {
   const SDK = provider.sdk;
   const readyRoute = useRef(routeId);
@@ -92,6 +97,18 @@ function LoadedMap({ provider, mapType, styleURL, terrain, routeId, prepared, in
       </SDK.MarkerView>
     );
   }), [SDK, routeId, prepared.waypoints, theme, onSelect]);
+  // Key both layers by base style so iOS never updates an outgoing layer.
+  const routeLayers = [
+    <SDK.LineLayer key={styleURL} id="track" style={{
+      lineColor: mapboxRouteColor(textured, styleURL, colors.primaryMuted, map.outdoorsRouteColor), lineWidth: map.strokeWeight,
+    }} />,
+  ];
+  if (terrain && textured) {
+    routeLayers.push(
+      <SDK.LineLayer key={`${styleURL}-center`} id={routeCenterline.id} aboveLayerID="track"
+        style={{ lineColor: routeCenterline.color, lineWidth: routeCenterline.width }} />,
+    );
+  }
   const shade = terrain && styleURL === outdoorsStyleURL ? outdoorsHillshade : undefined;
   const region = provider.offlineRegions?.length
     ? provider.offlineRegions.find((candidate) => (candidate.mapType ?? MapboxMapType.Outdoors3D) === mapType)
@@ -105,43 +122,75 @@ function LoadedMap({ provider, mapType, styleURL, terrain, routeId, prepared, in
   }, [region, styleURL, terrain]);
   const camera = useRef<Mapbox.Camera>(null);
   const snapshot = useRef(initialCamera);
+  // A second tap can interrupt a 2D flyTo while it is temporarily zoomed out.
+  const flightZoom = useRef<number | undefined>(undefined);
   const was3D = useRef(terrain);
   useEffect(() => {
     if (was3D.current === terrain) return;
     was3D.current = terrain;
+    flightZoom.current = undefined;
     camera.current?.setCamera(terrain
       ? { pitch: terrain3D.pitch, animationDuration: 0 }
       : { pitch: 0, heading: 0, animationDuration: 0 });
   }, [terrain]);
-  useEffect(() => {
-    if (autoHeading != null) camera.current?.setCamera({ heading: autoHeading, animationDuration: 0 });
-  }, [autoHeading]);
+  const rememberHeading = useAutomaticHeading(routeId, autoHeading, (heading) => {
+    camera.current?.setCamera({ heading, animationDuration: 0 });
+  });
   const shape = useMemo(() => mapboxShape(prepared), [prepared]);
+  const overlay = useMemo(() => textured ? mapboxSurfaceOverlay(prepared, surface, map.strokeWeight) : undefined,
+    [textured, prepared, surface, map.strokeWeight]);
+  const surfaceAnchor = terrain && textured ? routeCenterline.id : "track";
   const [highlight, setHighlight] = useState(cursor);
   useEffect(() => { setHighlight(cursor); }, [cursor]);
   useImperativeHandle(markerRef, () => ({ setCoordinates: setHighlight }), []);
   useImperativeHandle(mapRef, () => ({
     getCamera: async () => snapshot.current,
-    setCamera: ({ center, zoom, heading }) => camera.current?.setCamera({
-      heading,
-      centerCoordinate: center && position(center),
-      zoomLevel: zoom == null ? undefined : mapboxZoom(zoom),
-      animationDuration: 0,
-    }),
-  }), []);
+    animateCamera: ({ center, heading }) => {
+      if (!center || !camera.current) return;
+      const from = snapshot.current;
+      const zoomLevel = flightZoom.current ?? mapboxZoom(from.zoom ?? 12);
+      flightZoom.current = zoomLevel;
+      const meters = distanceBetweenCoordinates(from.center, center);
+      const turn = heading == null ? 0 : Math.abs((heading - from.heading + 540) % 360 - 180);
+      // Allow more time for longer jumps and sharp turns, including turns across north.
+      const duration = Math.round(Math.min(1500, 400 + Math.max(Math.sqrt(meters) * 10, turn * 5)));
+      if (heading != null) rememberHeading(heading);
+      camera.current.setCamera({
+        // Keep 3D at the same zoom and pitch instead of adding flyTo's zoom arc.
+        centerCoordinate: position(center), heading, zoomLevel,
+        animationMode: terrain ? "easeTo" : "flyTo", animationDuration: duration,
+        // The patched native bridge holds altitude over ridges for this animation only.
+        ...(terrain && { levelFlight: true }),
+      });
+    },
+    setCamera: ({ center, zoom, heading }) => {
+      const zoomLevel = zoom == null ? flightZoom.current : mapboxZoom(zoom);
+      flightZoom.current = undefined;
+      camera.current?.setCamera({
+        heading, centerCoordinate: center && position(center), zoomLevel, animationDuration: 0,
+      });
+    },
+  }), [rememberHeading, terrain]);
 
-  const top = (insets?.top ?? 0) + 64;
-  const left = (insets?.left ?? 0) + 10;
+  // iOS already positions Mapbox ornaments inside the safe area.
+  const safeArea = useContext(SafeAreaInsetsContext);
+  const ios = Platform.OS === "ios";
+  const margins = fullscreen && !ios ? safeArea : insets;
+  const top = (margins?.top ?? 0) + 74;
+  const left = (margins?.left ?? 0) + 10;
+  // Align the visible glyph just after the wordmark. iOS adds padding inside the button.
+  const attributionPosition = ios ? { top: top - 21, left: left + 78 } : { top, left: left + 89 };
   return (
     <View style={StyleSheet.absoluteFill} onTouchStart={onTouch}>
       <SDK.MapView style={StyleSheet.absoluteFill} styleURL={styleURL}
         surfaceView={false} scaleBarEnabled={false} compassEnabled={false}
-        logoPosition={{ top, left }} attributionPosition={{ top, left: left + 100 }}
+        logoPosition={{ top, left }} attributionPosition={attributionPosition}
         onDidFinishLoadingMap={() => {
           readyRoute.current = routeId;
           onMapReady?.();
         }}
         onMapIdle={() => {
+          flightZoom.current = undefined;
           // A route change reuses the style, so there is no new map-load event.
           if (readyRoute.current === routeId) return;
           readyRoute.current = routeId;
@@ -154,6 +203,7 @@ function LoadedMap({ provider, mapType, styleURL, terrain, routeId, prepared, in
           onSelect({ longitude, latitude });
         }}
         onCameraChanged={({ properties: { center, zoom, heading, pitch }, gestures }) => {
+          if (gestures?.isGestureActive) flightZoom.current = undefined;
           if (autoHeading != null && gestures?.isGestureActive && Math.abs(heading - snapshot.current.heading) > 0.1) {
             onManualRotation();
           }
@@ -172,10 +222,17 @@ function LoadedMap({ provider, mapType, styleURL, terrain, routeId, prepared, in
             <SDK.Terrain sourceID={terrain3D.id} style={{ exaggeration: terrain3D.exaggeration }} />
           </SDK.RasterDemSource>
         )}
-        <SDK.ShapeSource id="route" shape={shape}>
-          {/* Recreate the line on a new base style so iOS never updates the outgoing layer. */}
-          <SDK.LineLayer key={styleURL} id="track" style={{ lineColor: mapboxRouteColor(styleURL, colors.primaryMuted, map.outdoorsRouteColor), lineWidth: map.strokeWeight }} />
-        </SDK.ShapeSource>
+        <SDK.ShapeSource id="route" shape={shape}>{routeLayers}</SDK.ShapeSource>
+        {overlay && <SDK.Images key={styleURL} images={overlay.images} />}
+        {overlay && (
+          <SDK.ShapeSource id="route-surfaces" shape={overlay.shape}>
+            <SDK.LineLayer key={`${styleURL}-${surfaceAnchor}`} id="track-surface" aboveLayerID={surfaceAnchor}
+              style={{ linePattern: ["get", "pattern"], lineWidth: overlay.width }} />
+            <SDK.LineLayer key={`${styleURL}-${surfaceAnchor}-asphalt`} id="track-asphalt-center" aboveLayerID="track-surface"
+              filter={["==", ["get", "pattern"], asphaltPattern]}
+              style={{ lineColor: routeCenterline.color, lineWidth: routeCenterline.width }} />
+          </SDK.ShapeSource>
+        )}
         {shade && (
           <SDK.RasterDemSource id={shade.source} url={terrain3D.url}
             tileSize={terrain3D.tileSize} maxZoomLevel={terrain3D.maxZoom}>

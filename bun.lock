@@ -63,7 +63,7 @@
     },
     "packages/react-route-profile": {
       "name": "react-route-profile",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "bin": {
         "fetch-elevation": "./bin/fetch-elevation.js",
       },
@@ -110,6 +110,9 @@
         "react-native-svg",
       ],
     },
+  },
+  "patchedDependencies": {
+    "@rnmapbox/maps@10.3.19": "packages/react-route-profile/patches/@rnmapbox%2Fmaps@10.3.19.patch",
   },
   "packages": {
     "2g": ["2g@1.0.1", "", { "peerDependencies": { "typescript": ">=5.8.0" }, "optionalPeers": ["typescript"], "bin": { "2g": "bin/cli.js" } }, "sha512-+uViadKOS/wwR4pFu5g8TPn3QHpKqoX19JHCnp8k/3cLpImdcXozwvZA6Q/5PeW3AcU8neL8faaMidBcv7o8CA=="],

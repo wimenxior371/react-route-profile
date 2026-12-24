@@ -53,6 +53,8 @@ The web, Expo web and native entries export separate `MapboxMapType` and `Google
 
 On web, Google Maps uses its standard Map / Satellite bar by default, including when `mapType` is set. Set `showMapTypeControl={true}` to use the layers picker or `showMapTypeControl={false}` to hide both. A nonempty `excludedMapTypes` list selects the filtered layers picker unless controls are hidden. Expo web keeps its existing layout with the standard Google bar in landscape only.
 
+On native, use `renderMapTypePicker` for an app-owned style dialog and pass `OverlayComponent={Modal}` from React Native for window-level fullscreen presentation. See the [native example](../../example-native/App.tsx).
+
 For Mapbox and native maps, add `showMapTypeControl` to display the layers button. Omit `mapType` to let the component remember the selection for each provider while mounted. To control the selection from your app, pass both `mapType` and `onMapTypeChange`.
 
 ```tsx
@@ -68,6 +70,8 @@ function TrailMap({ route, mapbox }: { route: RouteConfig; mapbox: MapboxProvide
 ```
 
 - Choose **3D Satellite Streets** (`MapboxMapType.SatelliteStreets3D`) or **3D Outdoors** (`MapboxMapType.Outdoors3D`) for [Mapbox terrain](https://docs.mapbox.com/mapbox-gl-js/example/add-terrain/). 3D Outdoors adds [hillshading](https://docs.mapbox.com/mapbox-gl-js/example/hillshade/) to make ridges and valleys easier to see. Both start at a 55° pitch with 1.5× vertical exaggeration and support [native offline downloads](NATIVE.md#offline-mapbox-regions). Web maps load elevation online. The arrows turn the view by 30°. The **N** compass restores north-up while preserving zoom and tilt. Toggle **A** to face the direction of the next 1.5 km of route from the selected position. Turning manually or pressing **N** switches automatic heading off.
+- Choose a [route line style](#route-line-styles) independently of the basemap.
+- While dragging the profile, the marker follows each selection. The camera ignores shifts of up to 1.5 m and automatic heading changes of up to 5.4° (3% of the 50 m tracking range and a 180° turn). Small changes accumulate, so gradual turns still register. Manual rotation and north reset remain immediate.
 - Mapbox defaults to `MapboxMapType.Outdoors3D`. Use `provider.styleURL` for a custom style when no preset is selected.
 - Google defaults to `GoogleMapType.Satellite`. Choose `Roadmap`, `Terrain`, or `Hybrid` for other basemaps. Native also supports `None`.
 - Pass `excludedMapTypes` with the active provider’s enum values. For example, `excludedMapTypes={[GoogleMapType.Hybrid]}` hides Hybrid. An unavailable selection falls back to the first visible style. Excluding all options hides the picker.
@@ -87,6 +91,29 @@ const hidden = mapboxMapTypes.map(({ id }) => id).filter(id => !tripStyles.inclu
 ```
 
 `excludedMapTypes` filters the picker. It leaves saved maps on the device. For native downloads, pass the styles you **want to save** to [the batch download function](#download-and-switch-between-styles).
+
+## Route line styles
+
+`RouteMap` accepts `routeLineStyle` on web, Expo web, iOS and Android. Import `RouteLineStyle` from the same entry point as `RouteMap`. Omit the prop to follow the active provider’s default.
+
+| Value | Default provider | Result |
+| --- | --- | --- |
+| `RouteLineStyle.Solid` | Google Maps | A single blue line, with no surface pattern or centerline. |
+| `RouteLineStyle.Textured` | Mapbox | A dark outline with surface patterns and a 1 px white centerline on asphalt. |
+
+```tsx
+import { RouteLineStyle, RouteMap } from "react-route-profile";
+
+// Show surface types on Google Maps.
+<RouteMap route={route} apiKey={mapsJavaScriptKey} routeLineStyle={RouteLineStyle.Textured} />;
+
+// Show the original blue line on any Mapbox style.
+<RouteMap route={route} provider={mapbox} routeLineStyle={RouteLineStyle.Solid} />;
+```
+
+Supply `route.surface` with distance ranges in meters, for example `[{ segment: [0, 1000], type: SurfaceType.Asphalt }]`. Mapbox uses bundled profile textures. Google Maps uses matching vector strokes, so the patterns look slightly different. Unspecified sections show the base line. On 3D Mapbox maps these sections also keep the white centerline in textured mode.
+
+Change the prop at runtime without changing the elevation profile, basemap or offline download. The web example has a **Route line** menu. In the native example, open **Map style** and toggle **Surface textures**.
 
 ## Google Maps on the web
 
@@ -122,7 +149,7 @@ import "react-route-profile/index.css";
 <RouteMap apiKey={mapsJavaScriptKey} routes={routes} userLocation={userLocation} lang="en" />;
 ```
 
-The web entry accepts a single `route` or a `routes` list. The list uses a built-in picker by default. To supply your own picker, pass `renderRoutePicker` and use the exported `RoutePickerProps` type. Pass `profileBottomInset` in pixels to position the embedded profile above an overlaid navigation bar. Use `onProfileFullscreenChange` to hide that navigation while the profile is fullscreen. Pass `colorScheme="light"` for a light profile, picker, and map controls. To reuse the same fullscreen dialog outside the map, wrap your picker content in the exported `RoutePickerDialog`.
+The web entry accepts a single `route` or a `routes` list. The list uses a built-in picker by default. To supply your own picker, pass `renderRoutePicker` and use the exported `RoutePickerProps` type. Pass `profileBottomInset` in pixels to position the embedded profile above an overlaid navigation bar. Use `onProfileFullscreenChange` to hide that navigation while the profile is fullscreen. Pass `colorScheme="light"` for a light profile, picker, and map controls. The default list opens inside the map. When using `renderRoutePicker`, the app supplies any dialog and manages its focus and dismissal.
 
 ## React Native and Expo
 
@@ -206,7 +233,7 @@ All entry points accept the same RouteConfig. Supply a GeoJSON FeatureCollection
 
 Pass a PartialTheme to customize colors, marker styles, line styles, and typography. The package exports the default theme as a starting point.
 
-Mapbox Outdoors uses the profile header’s dark navy for the route by default, including offline. Set `theme.map.outdoorsRouteColor` to override just that line on web, Expo web and native. It takes priority over a custom `colors.primaryMuted`, which still applies to other styles.
+The solid line defaults to blue. The textured outline defaults to the profile header’s dark navy. Set `theme.colors.primaryMuted` to customize either color across providers. Set `theme.map.outdoorsRouteColor` to override it specifically on Mapbox Outdoors and 3D Outdoors.
 
 ```tsx
 <RouteMap provider={mapbox} route={route} mapType={MapboxMapType.Outdoors}

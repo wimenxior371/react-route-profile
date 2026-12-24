@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
-  downloadMapboxOfflineRegion, getDownloadedMapboxRegions, MapboxMapType, mapboxMapTypes, mapboxOfflinePackOptions, OfflineModeSwitch,
+  downloadMapboxOfflineRegion, getDownloadedMapboxRegions, MapboxMapType, mapboxMapTypes, mapboxOfflinePackOptions,
   type MapboxOfflineArea, type MapboxOfflineProgress, type MapboxProvider,
 } from "react-route-profile/native";
 import { PickerCloseButton } from "./RoutePicker";
@@ -121,9 +121,23 @@ function Progress({ details }: { details: MapboxOfflineProgress }) {
   );
 }
 
-export function OfflineMap({ offline }: { offline: ReturnType<typeof useOfflineMap> }) {
+export type OfflineMapState = ReturnType<typeof useOfflineMap>;
+
+type OfflineMapOption = { label: string; selected: boolean; onSelect: () => void };
+
+export function OfflineModeSwitch({ option }: { option: OfflineMapOption }) {
+  return (
+    <View style={styles.switchRow}>
+      <Text style={styles.switchLabel}>{option.label}</Text>
+      <Switch style={styles.switchControl} accessibilityLabel={option.label} value={option.selected} onValueChange={option.onSelect}
+        trackColor={{ true: "#65a30d" }} />
+    </View>
+  );
+}
+
+export function OfflineMap({ offline }: { offline: OfflineMapState }) {
   const [open, setOpen] = useState(false);
-  const { option, saved, checking, progress, busy, error, download, remove } = offline;
+  const { option, saved, checking, progress, error } = offline;
   const close = () => setOpen(false);
   return (
     <View style={styles.panel}>
@@ -143,49 +157,7 @@ export function OfflineMap({ offline }: { offline: ReturnType<typeof useOfflineM
         <Modal visible presentationStyle="fullScreen" animationType="slide" onRequestClose={close}
           supportedOrientations={["portrait", "portrait-upside-down", "landscape"]}>
           <SafeAreaProvider style={styles.screen}>
-            <SafeAreaView style={styles.screen}>
-              <View style={styles.header}>
-                <View style={styles.description}>
-                  <Text accessibilityRole="header" style={styles.heading}>Offline maps</Text>
-                  <Text style={styles.detail}>Slovak Paradise · Zoom {offlineRegion.minZoom}–{offlineRegion.maxZoom}</Text>
-                </View>
-                <PickerCloseButton label="Close offline maps" onDismiss={close} />
-              </View>
-              <Text style={[styles.detail, styles.notice]}>Estimated pack sizes use past downloads. Maps can share tiles.</Text>
-              {error && <Text accessibilityRole="alert" style={[styles.error, styles.notice]}>{error}</Text>}
-              <ScrollView contentContainerStyle={styles.list}>
-                {mapboxMapTypes.map(({ id, label }) => {
-                  const region = saved.find((item) => item.mapType === id);
-                  const active = busy === id;
-                  return (
-                    <View key={id} style={styles.panel}>
-                      <View style={styles.row}>
-                        <View style={styles.description}>
-                          <Text style={styles.title}>{label}</Text>
-                          {!active && <Text style={styles.detail}>
-                            {region ? "Saved · " + size(region.bytes) : estimatedSize(id, offlineRegion)}
-                          </Text>}
-                        </View>
-                        {active ? <Text style={styles.detail}>{region ? "Removing…" : "Saving…"}</Text> : (
-                          <Pressable accessibilityRole="button" disabled={checking || !!busy}
-                            accessibilityLabel={(region ? "Remove " : "Download ") + label}
-                            onPress={() => region
-                              ? Alert.alert("Remove " + label + "?", "Other saved maps will stay on the device.", [
-                                { text: "Cancel", style: "cancel" },
-                                { text: "Remove", style: "destructive", onPress: () => remove(region) },
-                              ])
-                              : download(id)}
-                            style={[styles.action, (checking || !!busy) && styles.disabled]}>
-                            <Text style={region ? styles.error : styles.link}>{region ? "Remove" : "Download"}</Text>
-                          </Pressable>
-                        )}
-                      </View>
-                      {active && progress && <Progress details={progress} />}
-                    </View>
-                  );
-                })}
-              </ScrollView>
-            </SafeAreaView>
+            <OfflineMapManager offline={offline} onDismiss={close} />
           </SafeAreaProvider>
         </Modal>
       )}
@@ -193,7 +165,59 @@ export function OfflineMap({ offline }: { offline: ReturnType<typeof useOfflineM
   );
 }
 
+export function OfflineMapManager({ offline, onDismiss }: { offline: OfflineMapState; onDismiss: () => void }) {
+  const { saved, checking, progress, busy, error, download, remove } = offline;
+  return (
+    <SafeAreaView style={styles.screen}>
+      <View style={styles.header}>
+        <View style={styles.description}>
+          <Text accessibilityRole="header" style={styles.heading}>Offline maps</Text>
+          <Text style={styles.detail}>Slovak Paradise · Zoom {offlineRegion.minZoom}–{offlineRegion.maxZoom}</Text>
+        </View>
+        <PickerCloseButton label="Close offline maps" onDismiss={onDismiss} />
+      </View>
+      <Text style={[styles.detail, styles.notice]}>Estimated pack sizes use past downloads. Maps can share tiles.</Text>
+      {error && <Text accessibilityRole="alert" style={[styles.error, styles.notice]}>{error}</Text>}
+      <ScrollView contentContainerStyle={styles.list}>
+        {mapboxMapTypes.map(({ id, label }) => {
+          const region = saved.find((item) => item.mapType === id);
+          const active = busy === id;
+          return (
+            <View key={id} style={styles.panel}>
+              <View style={styles.row}>
+                <View style={styles.description}>
+                  <Text style={styles.title}>{label}</Text>
+                  {!active && <Text style={styles.detail}>
+                    {region ? "Saved · " + size(region.bytes) : estimatedSize(id, offlineRegion)}
+                  </Text>}
+                </View>
+                {active ? <Text style={styles.detail}>{region ? "Removing…" : "Saving…"}</Text> : (
+                  <Pressable accessibilityRole="button" disabled={checking || !!busy}
+                    accessibilityLabel={(region ? "Remove " : "Download ") + label}
+                    onPress={() => region
+                      ? Alert.alert("Remove " + label + "?", "Other saved maps will stay on the device.", [
+                        { text: "Cancel", style: "cancel" },
+                        { text: "Remove", style: "destructive", onPress: () => remove(region) },
+                      ])
+                      : download(id)}
+                    style={[styles.action, (checking || !!busy) && styles.disabled]}>
+                    <Text style={region ? styles.error : styles.link}>{region ? "Remove" : "Download"}</Text>
+                  </Pressable>
+                )}
+              </View>
+              {active && progress && <Progress details={progress} />}
+            </View>
+          );
+        })}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
 const styles = StyleSheet.create({
+  switchRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, minHeight: 48 },
+  switchControl: { alignSelf: "center" },
+  switchLabel: { color: "#e2e8f0", fontSize: 16, flexShrink: 1 },
   screen: { flex: 1, backgroundColor: "#0b1224" },
   heading: { color: "#e2e8f0", fontSize: 24, fontWeight: "700" },
   header: { flexDirection: "row", alignItems: "center", padding: 10, gap: 10 },

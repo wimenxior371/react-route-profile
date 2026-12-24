@@ -62,6 +62,7 @@ export const RouteMap = <P extends Provider = "google">(props: RouteMapProps<P>)
 const RouteMapContent = ({
   apiKey = "",
   provider = "google",
+  routeLineStyle,
   mapType,
   excludedMapTypes,
   showMapTypeControl,
@@ -79,7 +80,7 @@ const RouteMapContent = ({
   theme = defaultTheme,
   colorScheme = "dark",
 }: RouteMapProps & { activeRoute: RouteConfig; setRouteId: (value: string) => void }) => {
-  const types = useMapType(provider, { mapType, excludedMapTypes, showMapTypeControl, onMapTypeChange });
+  const types = useMapType(provider, { mapType, routeLineStyle, excludedMapTypes, showMapTypeControl, onMapTypeChange });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const centerRef = useRef<((location: RouteCoordinate) => void) | null>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
@@ -147,13 +148,13 @@ const RouteMapContent = ({
       <div ref={rootRef} data-provider={provider === "google" ? "google" : "mapbox"} data-color-scheme={colorScheme} className={[styles.rrpRoot, fallback && styles.rrpRootFullscreen, className].filter(Boolean).join(" ")}
         style={containerStyle}>
         {provider !== "google" ? (
-          <MapboxCanvas provider={provider} styleURL={types.styleURL} terrain={types.terrain} hideControls={isChartExpanded} route={route} prepared={prepared} height={mapHeight}
+          <MapboxCanvas textured={types.textured} provider={provider} styleURL={types.styleURL} terrain={types.terrain} hideControls={isChartExpanded} route={route} prepared={prepared} height={mapHeight}
             isHorizontal={isHorizontal} userLocation={userLocation} centerRef={centerRef} />
         ) : (
           <Wrapper apiKey={apiKey} render={(status) => (
             <RenderLoader message={status === Status.FAILURE ? routeMap.googleMapsFailure : undefined} height={mapHeight} />
           )}>
-            <ExpoWebMapCanvas mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
+            <ExpoWebMapCanvas textured={types.textured} mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
               onGoogleTypeChange={types.onGoogleTypeChange} route={route} lines={prepared.lines} height={mapHeight} isHorizontal={isHorizontal}
               mapRef={mapRef} userLocation={userLocation} maxDistance={prepared.maxDistance} builtInControls={isHorizontal} fullscreenControl={false} />
           </Wrapper>
@@ -196,8 +197,8 @@ function ExpoWebMapCanvas({ userLocation, maxDistance, ...canvas }: ComponentPro
     return () => { preference.removeEventListener("change", update); };
   }, []);
 
-  const applyPosition = useCallback((map: google.maps.Map, marker: RouteCoordinate, center: RouteCoordinate) => {
-    map.setCenter({ lat: center.latitude, lng: center.longitude });
+  const applyPosition = useCallback((map: google.maps.Map, marker: RouteCoordinate, center?: RouteCoordinate) => {
+    if (center) map.setCenter({ lat: center.latitude, lng: center.longitude });
     movingMarker.current?.setPosition({ lat: marker.latitude, lng: marker.longitude });
   }, []);
 
@@ -230,5 +231,5 @@ function ExpoWebMapCanvas({ userLocation, maxDistance, ...canvas }: ComponentPro
     return () => { marker.setMap(null); };
   }, [colors.primary, mapRef, userLocation]);
 
-  return <GoogleMapCanvas {...canvas} onHighlightPosition={updateHighlight} onMapPointerDown={cancelPending} />;
+  return <GoogleMapCanvas {...canvas} maxDistance={maxDistance} onHighlightPosition={updateHighlight} onMapPointerDown={cancelPending} />;
 }
