@@ -3,43 +3,64 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import { useRoutePlayback, type PlaybackFrame, type RoutePlayback } from "../../useRoutePlayback";
+import type { PreparedRoute } from "../../prepareRoute";
+import type { RouteConfig } from "../../types";
+import { findNearestPoint, getProfileSample } from "./ElevationChart/utils";
 
 export enum HoverStateChangeSource {
   Chart = "chart",
   Map = "map",
+  Playback = "playback",
 }
 export interface HoverState {
   lat?: number;
   lng?: number;
   distance?: number;
   source?: HoverStateChangeSource;
+  frame?: PlaybackFrame;
 }
 
 interface HoverContextValue {
   hover: HoverState;
+  playback: RoutePlayback;
   setHover: (state: HoverState) => void;
   clearHover: () => void;
 }
 
 const HoverContext = createContext<HoverContextValue | undefined>(undefined);
 
-export const HoverProvider = ({ children }: { children: ReactNode }) => {
+export const HoverProvider = ({ children, routeId, prepared }: {
+  children: ReactNode; routeId: string; prepared: PreparedRoute;
+}) => {
   const [hover, setHoverState] = useState<HoverState>({});
 
-  const setHover = useCallback((state: HoverState) => setHoverState(state), []);
-  const clearHover = useCallback(() => setHoverState({}), []);
+  const selectedDistance = hover.frame?.distance ?? hover.distance ??
+    (hover.lat != null && hover.lng != null ? findNearestPoint(prepared.points, [hover.lat, hover.lng])?.distance : undefined);
+  const playback = useRoutePlayback(routeId, prepared, selectedDistance, frame => {
+    const { latitude: lat, longitude: lng } = frame.position.coordinate;
+    setHoverState({ lat, lng, distance: frame.point.distance, source: HoverStateChangeSource.Playback, frame });
+  }, hover.distance === undefined, () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true);
+  const { pause } = playback;
+  const setHover = useCallback((state: HoverState) => {
+    pause();
+    setHoverState(state);
+  }, [pause]);
+  const clearHover = useCallback(() => setHover({}), [setHover]);
 
-  const value = useMemo(
-    () => ({
-      hover,
-      setHover,
-      clearHover,
-    }),
-    [hover, setHover, clearHover]
-  );
+  useEffect(() => {
+    if (!playback.playing) return;
+    const hide = () => { if (document.hidden) pause(); };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [playback.playing, pause]);
+
+  const value = { hover, setHover, clearHover, playback };
 
   return (
     <HoverContext.Provider value={value}>{children}</HoverContext.Provider>
@@ -53,3 +74,20 @@ export const useHover = () => {
   }
   return ctx;
 };
+
+export function useProfileCenter(route: RouteConfig, prepared: PreparedRoute) {
+  const { setHover, clearHover } = useHover();
+  const previousRoute = useRef(route.id);
+  const { lat, lng, distance } = getProfileSample(prepared.points, route.profileDistance) ?? {};
+  useEffect(() => {
+    if (distance !== undefined) {
+      setHover({ lat, lng, distance, source: HoverStateChangeSource.Map });
+    } else if (previousRoute.current !== route.id) {
+      clearHover();
+    }
+    previousRoute.current = route.id;
+  }, [route.id, distance, lat, lng, setHover, clearHover]);
+
+  return useMemo(() => lat === undefined || lng === undefined ? undefined : { lat, lng },
+    [route.id, distance, lat, lng]);
+}

@@ -93,7 +93,7 @@ const RouteMapContent = ({
 
   return (
     <ThemeProvider theme={responsiveTheme}>
-      <HoverProvider>
+      <HoverProvider routeId={route.id} prepared={prepared}>
         <div
           ref={rootRef} data-provider={provider === "google" ? "google" : "mapbox"}
           className={`${styles.rrpRoot} ${className ?? ""}`.trim()}
@@ -113,7 +113,7 @@ const RouteMapContent = ({
               )}
             >
               <GoogleMapCanvas textured={types.textured} mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
-              onGoogleTypeChange={types.onGoogleTypeChange} route={route} lines={prepared.lines} maxDistance={prepared.maxDistance} height={height} isHorizontal={isHorizontal} />
+              onGoogleTypeChange={types.onGoogleTypeChange} route={route} prepared={prepared} height={height} isHorizontal={isHorizontal} />
             </Wrapper>
           )}
           {types.control && !isChartExpanded && <MapTypeControl {...types.control} />}

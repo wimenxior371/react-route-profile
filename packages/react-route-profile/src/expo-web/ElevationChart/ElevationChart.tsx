@@ -22,6 +22,7 @@ import { DistanceTick } from "../../components/RouteMap/ElevationChart/DistanceT
 import { ElevationTick } from "../../components/RouteMap/ElevationChart/ElevationTick";
 import { ElevationTooltip } from "../../components/RouteMap/ElevationChart/ElevationTooltip";
 import { MarkerShape } from "../../components/RouteMap/ElevationChart/MarkerShape";
+import { PlaybackCursor } from "../../components/RouteMap/ElevationChart/PlaybackCursor";
 import { RouteStrip } from "../../components/RouteMap/ElevationChart/RouteStrip";
 import { SURFACE_STRIP_HEIGHT, SurfaceStrip } from "./SurfaceStrip";
 import type { ElevationPoint } from "../../components/RouteMap/ElevationChart/types";
@@ -44,7 +45,7 @@ interface ElevationChartProps {
 export const ElevationChart = ({
   route, prepared, point, compactDetails = false, scrollable = false, fixedAxis, tooltipHost,
 }: ElevationChartProps) => {
-  const { hover, setHover } = useHover();
+  const { hover, setHover, playback } = useHover();
   const theme = useTheme();
   const labelAccent = "var(--rrp-profile-accent, " + theme.colors.accent + ")";
   const labelDistance = "var(--rrp-profile-distance, " + theme.colors.primary + ")";
@@ -175,7 +176,9 @@ export const ElevationChart = ({
             );
           })}
 
-        {point && (
+        {hover.frame ? (
+          <PlaybackCursor playback={playback} points={points} point={hover.frame.point} />
+        ) : point && (
           <>
             <ReferenceLine x={point.distance} stroke={theme.chart.cursorStroke}
               strokeWidth={theme.chart.cursorStrokeWidth} opacity={theme.chart.referenceLineOpacity}

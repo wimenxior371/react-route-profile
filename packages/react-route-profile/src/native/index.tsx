@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
-  Platform, Pressable, StatusBar, StyleSheet, Text, useWindowDimensions, View,
+  AppState, Platform, Pressable, StatusBar, StyleSheet, Text, useWindowDimensions, View,
   type ModalProps, type StatusBarStyle,
   type LayoutChangeEvent, type StyleProp, type ViewStyle,
 } from "react-native";
@@ -10,7 +10,7 @@ import MapView, {
 import Svg, { Circle, Path } from "react-native-svg";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { waypointPin } from "./waypointPin";
-import { findNearestPoint } from "../components/RouteMap/ElevationChart/utils";
+import { findNearestPoint, getProfileSample } from "../components/RouteMap/ElevationChart/utils";
 import type { ElevationPoint } from "../components/RouteMap/ElevationChart/types";
 import { DEFAULT_CENTER, DEFAULT_ZOOM_HORIZONTAL, DEFAULT_ZOOM_VERTICAL } from "../constants";
 import { I18nProvider, useI18n, type RouteMapLang } from "../i18n";
@@ -25,7 +25,9 @@ import { ThemeProvider, useTheme } from "../theme-provider";
 import type { RouteConfig } from "../types";
 import { ElevationChart, type ChartSelection } from "./ElevationChart";
 import { ProfileDetails } from "./ProfileDetails";
-import { createProfilePath, distanceBetweenCoordinates } from "../profilePath";
+import { PlaybackControls } from "./PlaybackControls";
+import { useRoutePlayback, type PlaybackFrame, type RoutePlayback } from "../useRoutePlayback";
+import { distanceBetweenCoordinates } from "../profilePath";
 import { MapboxCanvas, type MapboxProvider } from "./MapboxCanvas";
 import { useProfileCamera, type MapHandle, type MarkerHandle } from "./useProfileCamera";
 
@@ -147,13 +149,9 @@ function RouteMapContent({
   const movingMarker = useRef<MarkerHandle>(null);
   const geoJson = route.geoJson;
   const prepared = useMemo(() => prepareRoute(geoJson), [geoJson]);
-  const { lines: routeLines, maxDistance, points, waypoints } = prepared;
-  const lines = useMemo(() => routeLines.map((routeLine) =>
-    routeLine.map(([longitude, latitude]) => ({ latitude, longitude }))
-  ), [routeLines]);
-  const profilePath = useMemo(() => createProfilePath(lines), [lines]);
+  const { coordinates: lines, path: profilePath, maxDistance, points, waypoints } = prepared;
   const profileCamera = useProfileCamera(map, movingMarker, profilePath);
-  const [focus, setFocus] = useState<{ routeId: string; distance?: number }>();
+  const [focus, setFocus] = useState<{ routeId: string; distance?: number; fromLocation?: boolean; frame?: PlaybackFrame }>();
   const locationHandledForRoute = useRef<string>(undefined);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
@@ -167,16 +165,42 @@ function RouteMapContent({
   const showPicker = pickerOpen && picker;
   const hideMapAccessibility = (isFullscreen && expanded) || Boolean(showPicker);
   const currentFocus = focus?.routeId === route.id ? focus : undefined;
-  const selected = points.find((point) => point.distance === currentFocus?.distance);
+  const selected = getProfileSample(points, currentFocus?.distance);
+  const requestedPoint = getProfileSample(points, route.profileDistance);
+  const requestedDistance = requestedPoint?.distance;
   const routeMarker = currentFocus && profileCamera.markerCoordinate;
+  const playback = useRoutePlayback(route.id, prepared, currentFocus?.frame?.distance ?? selected?.distance, (frame, settled) => {
+    locationHandledForRoute.current = route.id;
+    if (frame.jump && types.terrain) setAutomatic(true);
+    if (frame.jump) profileCamera.flyTo(frame.position, frame.heading, frame.duration, frame.minZoom);
+    else if (settled) profileCamera.showMarker(frame.position.coordinate);
+    setFocus({ routeId: route.id, distance: frame.point.distance, frame });
+  }, !!currentFocus?.fromLocation, () => profileCamera.reduceMotion.current);
+  const { pause, subscribe } = playback;
+  // Queue the native camera command before the profile cursor's render work.
+  useLayoutEffect(() => subscribe(({ position: { coordinate }, heading }) => {
+    map.current?.setCamera({ center: coordinate, heading });
+  }), [subscribe]);
+  useEffect(() => {
+    if (!playback.playing) return;
+    const subscription = AppState.addEventListener("change", state => {
+      if (state !== "active") pause();
+    });
+    return () => subscription.remove();
+  }, [playback.playing, pause]);
   const autoHeading = useMemo(() => {
     if (!types.terrain || !automatic || !profilePath) return;
+    if (currentFocus?.frame) {
+      if (playback.playing) return;
+      return currentFocus.frame.heading;
+    }
     const coordinate = selected ? { latitude: selected.lat, longitude: selected.lng } : userLocation;
     const position = coordinate && profilePath.nearest(coordinate, (selected?.distance ?? 0) / (maxDistance || 1));
     return profilePath.headingAhead(position?.distance);
-  }, [types.terrain, automatic, profilePath, selected, userLocation, maxDistance]);
-  const mergedLocation = Boolean(userLocation && routeMarker &&
-    distanceBetweenCoordinates(userLocation, routeMarker) <= MERGED_LOCATION_DISTANCE_METERS);
+  }, [types.terrain, automatic, profilePath, selected, userLocation, maxDistance, currentFocus?.frame, playback.playing]);
+  const markerPosition = currentFocus?.frame?.position.coordinate ?? routeMarker;
+  const mergedLocation = Boolean(userLocation && markerPosition &&
+    distanceBetweenCoordinates(userLocation, markerPosition) <= MERGED_LOCATION_DISTANCE_METERS);
 
   const { lat, lng } = route.center ?? DEFAULT_CENTER;
   const zoom = isHorizontal ? route.zoomHorizontal ?? DEFAULT_ZOOM_HORIZONTAL
@@ -194,23 +218,34 @@ function RouteMapContent({
     }));
   }, [googleTextures, prepared, route.surface, theme.map.strokeWeight, lat, zoom, scale]);
 
-  // Snapshot the opening position for each route before the first native frame.
+  // Snapshot the opening position before the first frame. Later GPS fixes must not move it.
   const openingCenter = useMemo(() => {
+    if (requestedPoint) return positionOnRoute(requestedPoint).coordinate;
     if (userLocation) return profilePath?.nearest(userLocation, 0)?.coordinate ?? userLocation;
     return { latitude: lat, longitude: lng };
-  }, [route.id]);
+  }, [route.id, requestedDistance, requestedPoint?.lat, requestedPoint?.lng]);
 
   // Reuse the Mapbox view between routes so it never loads a temporary camera outside the saved area.
-  const previousCamera = useRef({ routeId: route.id, lat, lng, zoom });
+  const previousCamera = useRef({ routeId: route.id, lat, lng, zoom, requestedDistance });
   useEffect(() => {
     const previous = previousCamera.current;
-    previousCamera.current = { routeId: route.id, lat, lng, zoom };
+    previousCamera.current = { routeId: route.id, lat, lng, zoom, requestedDistance };
     if (previous.routeId !== route.id) {
       if (provider !== "google") map.current?.setCamera({ center: openingCenter, zoom });
-    } else if (previous.lat !== lat || previous.lng !== lng || previous.zoom !== zoom) {
+    } else if (requestedDistance !== undefined && previous.requestedDistance !== requestedDistance) {
+      map.current?.setCamera({ center: openingCenter });
+    } else if (!playback.playing && (previous.lat !== lat || previous.lng !== lng || previous.zoom !== zoom)) {
       map.current?.setCamera({ center: { latitude: lat, longitude: lng }, zoom });
     }
-  }, [route.id, lat, lng, zoom, provider, openingCenter]);
+  }, [route.id, lat, lng, zoom, provider, openingCenter, requestedDistance, playback.playing]);
+
+  useEffect(() => {
+    if (requestedDistance === undefined) return;
+    pause();
+    locationHandledForRoute.current = route.id;
+    setFocus({ routeId: route.id, distance: requestedDistance });
+    profileCamera.showMarker(openingCenter);
+  }, [route.id, requestedDistance, openingCenter, profileCamera.showMarker, pause]);
 
   const focusOnLocation = useCallback((location: LatLng) => {
     locationHandledForRoute.current = route.id;
@@ -219,7 +254,7 @@ function RouteMapContent({
 
     const { coordinate } = position;
     const sample = findNearestPoint(points, [coordinate.latitude, coordinate.longitude]);
-    setFocus({ routeId: route.id, distance: sample?.distance });
+    setFocus({ routeId: route.id, distance: sample?.distance, fromLocation: true });
     profileCamera.showMarker(coordinate);
   }, [points, profileCamera.showMarker, profilePath, route.id]);
 
@@ -235,12 +270,13 @@ function RouteMapContent({
   }
 
   const selectChartPoint: ChartSelection = (point, interaction) => {
+    pause();
     const position = positionOnRoute(point);
     locationHandledForRoute.current = route.id;
     setFocus({ routeId: route.id, distance: point.distance });
     if (interaction === "tap") {
       const heading = types.terrain && automatic ? profilePath?.headingAhead(position.distance) : undefined;
-      profileCamera.flyTo(position, heading);
+      profileCamera.flyTo(position, heading, provider === "google" ? 750 : undefined);
     } else {
       profileCamera.moveTo(position);
     }
@@ -254,6 +290,7 @@ function RouteMapContent({
 
   async function changeFullscreen(active: boolean) {
     if (fullscreenTransition.current) return;
+    pause();
     fullscreenTransition.current = true;
     profileCamera.cancelPending();
     try {
@@ -318,6 +355,7 @@ function RouteMapContent({
         {userLocation && (
           <Pressable accessibilityRole="button" accessibilityLabel={routeMap.centerOnLocation}
             onPress={() => {
+              pause();
               focusOnLocation(userLocation);
               map.current?.setCamera({ center: userLocation });
             }}
@@ -332,7 +370,7 @@ function RouteMapContent({
         {picker && (
           <Pressable accessibilityRole="button" accessibilityLabel={routeMap.chooseRoute}
             accessibilityValue={{ text: route.name }} accessibilityState={{ expanded: pickerOpen }}
-            onPress={() => { setStyleOpen(false); setPickerOpen(true); }} style={[styles.routeSelect, { backgroundColor: controlBackgroundColor }]}>
+            onPress={() => { pause(); setStyleOpen(false); setPickerOpen(true); }} style={[styles.routeSelect, { backgroundColor: controlBackgroundColor }]}>
             <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.routeSelectText, { color: controlTextColor }]}>{route.name}</Text>
             <Svg width={16} height={16} viewBox="0 0 16 16">
               <Path d="m4 6 4 4 4-4" stroke={controlTextColor} strokeWidth={1.5} fill="none" />
@@ -342,7 +380,7 @@ function RouteMapContent({
         {!inProfile && types.control && (
           <Pressable accessibilityRole="button" accessibilityLabel={routeMap.chooseMapType}
             accessibilityValue={{ text: types.control.current?.label ?? routeMap.customMapType }}
-            accessibilityState={{ expanded: styleOpen }} onPress={() => setStyleOpen((value) => !value)}
+            accessibilityState={{ expanded: styleOpen }} onPress={() => { pause(); setStyleOpen((value) => !value); }}
             style={[styles.mapControlButton, { backgroundColor: controlBackgroundColor }]}>
             <Svg width={24} height={24} viewBox="0 0 24 24">
               <Path d="M3 8l9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5" stroke={controlTextColor} strokeWidth={1.6} fill="none" />
@@ -356,9 +394,9 @@ function RouteMapContent({
     );
   }
 
-  const initialCamera = (fullscreen.routeId === route.id ? fullscreen.camera : undefined) ?? {
+  const initialCamera = useMemo(() => (fullscreen.routeId === route.id ? fullscreen.camera : undefined) ?? {
     center: openingCenter, zoom, altitude: 0, heading: 0, pitch: 0,
-  };
+  }, [fullscreen.routeId, fullscreen.camera, route.id, openingCenter, zoom]);
   const stylePicker: MapTypePickerProps | undefined = styleOpen && types.control ? {
     ...types.control,
     select(id) {
@@ -373,7 +411,7 @@ function RouteMapContent({
       {provider !== "google" && types.terrain && (
         <MapRotationControl headingRef={headingRef} initialHeading={initialCamera.heading}
           insets={isFullscreen ? undefined : mapInsets} backgroundColor={controlBackgroundColor} color={controlTextColor}
-          automatic={automatic} onToggleAutomatic={() => setAutomatic((value) => !value)}
+          automatic={automatic} onToggleAutomatic={() => { pause(); setAutomatic((value) => !value); }}
           onRotate={(heading) => {
             setAutomatic(false);
             onMapTouch();
@@ -392,7 +430,7 @@ function RouteMapContent({
             ...(!isHorizontal && { right: 10 + mapInsets.right }),
           },
         ]}>
-          <ChartPanel route={route} prepared={prepared} selected={selected} onSelect={selectChartPoint}
+          <ChartPanel playback={playback} route={route} prepared={prepared} selected={selected} onSelect={selectChartPoint}
             controlTextColor={controlTextColor} profileAccentColor={appearance?.profileAccentColor}
             profileHeaderAccentColor={appearance?.profileHeaderAccentColor}
             expand={{ label: routeMap.expandRouteProfile, onPress: () => setExpanded(true),
@@ -408,10 +446,88 @@ function RouteMapContent({
 
   const googleMap = useCallback((instance: MapView | null) => { map.current = instance; }, []);
   const googleMarker = useCallback((instance: MarkerHandle | null) => { movingMarker.current = instance; }, []);
-  function onMapTouch() {
+  const { cancelPending } = profileCamera;
+  const onMapTouch = useCallback(() => {
+    pause();
     locationHandledForRoute.current = route.id;
-    profileCamera.cancelPending();
-  }
+    cancelPending();
+  }, [pause, route.id, cancelPending]);
+
+  const tracking = playback.playing && currentFocus?.frame?.jump === false;
+  const onSelect = useRef(selectCoordinate);
+  useLayoutEffect(() => { onSelect.current = selectCoordinate; });
+  const googlePress = useCallback<NonNullable<MapViewProps["onPress"]>>(event => {
+    onSelect.current(event.nativeEvent.coordinate);
+  }, []);
+  // Keep the native overlays stable while the profile updates. Google can reuse the
+  // waypoint bitmaps once the initial flight has finished.
+  const googleLayers = useMemo(() => {
+    if (provider !== "google") return null;
+    return (
+      <>
+        {lines.map((coordinates) => (
+          <Polyline key={JSON.stringify([coordinates[0], coordinates[coordinates.length - 1], coordinates.length])}
+            coordinates={coordinates}
+            strokeColor={routeLineColor(types.textured, theme.colors.primaryMuted)} strokeWidth={theme.map.strokeWeight} />
+        ))}
+        {textureLines.map(({ coordinates, fill, width }, i) => (
+          <Polyline key={"surface-" + i} coordinates={coordinates} strokeColor={fill} strokeWidth={width} zIndex={1} />
+        ))}
+        {textureLines.map(({ coordinates, mark, dash }, i) => mark && (
+          <Polyline key={"mark-" + i + mark} coordinates={coordinates} strokeColor={mark} strokeWidth={dash ? 2 : 1}
+            lineCap="butt" lineDashPattern={dash} zIndex={2} />
+        ))}
+        {waypoints.map((waypoint) => {
+          const pin = waypointPin(waypoint, theme);
+          return (
+            <Marker key={waypoint.id} coordinate={waypoint.coordinate} accessibilityLabel={waypoint.name}
+              zIndex={waypoint.first || waypoint.last ? 2 : 1}
+              anchor={pin.anchor}
+              tracksViewChanges={!tracking} stopPropagation onPress={() => onSelect.current(waypoint.coordinate)}>
+              {pin.content}
+            </Marker>
+          );
+        })}
+      </>
+    );
+  }, [provider, lines, types.textured, theme, textureLines, waypoints, tracking]);
+
+  const googleCanvas = useMemo(() => provider !== "google" ? null : (
+    <MapView
+      key={route.id}
+      ref={googleMap}
+      style={StyleSheet.absoluteFill}
+      provider={PROVIDER_GOOGLE}
+      mapType={legacyType ? mapType : types.nativeType}
+      initialCamera={initialCamera}
+      onMapReady={onMapReady}
+      onTouchStart={onMapTouch}
+      onPress={googlePress}
+      toolbarEnabled={false}
+      mapPadding={isFullscreen ? undefined : mapInsets}
+    >
+      {googleLayers}
+      {userLocation && !mergedLocation && (
+        <Marker coordinate={userLocation} title={routeMap.userLocation} tracksViewChanges={!tracking} stopPropagation
+          anchor={{ x: 0.5, y: 0.5 }} zIndex={4}>
+          <View style={[styles.userLocationDot, { backgroundColor: theme.colors.primary }]} />
+        </Marker>
+      )}
+      {routeMarker && !tracking && (
+        <Marker ref={googleMarker} coordinate={routeMarker} accessibilityLabel={mergedLocation ? routeMap.userLocation : undefined}
+          stopPropagation={mergedLocation} anchor={{ x: 0.5, y: 0.5 }} zIndex={mergedLocation ? 4 : 3}>
+          <View style={mergedLocation
+            ? [styles.userLocationDot, { backgroundColor: theme.dots.mapActive }]
+            : {
+              backgroundColor: theme.dots.mapActive, width: theme.map.hoverMarkerScale * 2,
+              height: theme.map.hoverMarkerScale * 2, borderRadius: theme.map.hoverMarkerScale,
+            }} />
+        </Marker>
+      )}
+    </MapView>
+  ), [provider, route.id, googleMap, legacyType, mapType, types.nativeType, initialCamera, onMapReady,
+    onMapTouch, googlePress, isFullscreen, mapInsets, googleLayers, userLocation, mergedLocation,
+    routeMap.userLocation, tracking, theme, routeMarker, googleMarker]);
 
   const mapContent = (
     <View style={styles.mapContent}
@@ -422,62 +538,17 @@ function RouteMapContent({
           mapRef={map} markerRef={movingMarker} headingRef={headingRef} onMapReady={onMapReady}
           autoHeading={autoHeading} onManualRotation={() => setAutomatic(false)}
           insets={isFullscreen ? undefined : mapInsets} onTouch={onMapTouch} onSelect={selectCoordinate}
+          tracking={tracking}
           location={mergedLocation ? undefined : userLocation} cursor={routeMarker} />
       ) : (
-        <MapView
-          key={route.id}
-          ref={googleMap}
-          style={StyleSheet.absoluteFill}
-          provider={PROVIDER_GOOGLE}
-          mapType={legacyType ? mapType : types.nativeType}
-          initialCamera={initialCamera}
-          onMapReady={onMapReady}
-          onTouchStart={onMapTouch}
-          onPress={({ nativeEvent }) => selectCoordinate(nativeEvent.coordinate)}
-          toolbarEnabled={false}
-          mapPadding={isFullscreen ? undefined : mapInsets}
-        >
-          {lines.map((coordinates) => (
-            <Polyline key={JSON.stringify([coordinates[0], coordinates[coordinates.length - 1], coordinates.length])}
-              coordinates={coordinates}
-              strokeColor={routeLineColor(types.textured, theme.colors.primaryMuted)} strokeWidth={theme.map.strokeWeight} />
-          ))}
-          {textureLines.map(({ coordinates, fill, width }, i) => (
-            <Polyline key={"surface-" + i} coordinates={coordinates} strokeColor={fill} strokeWidth={width} zIndex={1} />
-          ))}
-          {textureLines.map(({ coordinates, mark, dash }, i) => mark && (
-            <Polyline key={"mark-" + i + mark} coordinates={coordinates} strokeColor={mark} strokeWidth={dash ? 2 : 1}
-              lineCap="butt" lineDashPattern={dash} zIndex={2} />
-          ))}
-          {waypoints.map((waypoint) => {
-            const pin = waypointPin(waypoint, theme);
-            return (
-              <Marker key={waypoint.id} coordinate={waypoint.coordinate} accessibilityLabel={waypoint.name}
-                zIndex={waypoint.first || waypoint.last ? 2 : 1}
-                anchor={pin.anchor}
-                stopPropagation onPress={() => selectCoordinate(waypoint.coordinate)}>
-                {pin.content}
-              </Marker>
-            );
-          })}
-          {userLocation && !mergedLocation && (
-            <Marker coordinate={userLocation} title={routeMap.userLocation} stopPropagation
-              anchor={{ x: 0.5, y: 0.5 }} zIndex={4}>
-              <View style={[styles.userLocationDot, { backgroundColor: theme.colors.primary }]} />
-            </Marker>
-          )}
-          {routeMarker && (
-            <Marker ref={googleMarker} coordinate={routeMarker} accessibilityLabel={mergedLocation ? routeMap.userLocation : undefined}
-              stopPropagation={mergedLocation} anchor={{ x: 0.5, y: 0.5 }} zIndex={mergedLocation ? 4 : 3}>
-              <View style={mergedLocation
-                ? [styles.userLocationDot, { backgroundColor: theme.dots.mapActive }]
-                : {
-                  backgroundColor: theme.dots.mapActive, width: theme.map.hoverMarkerScale * 2,
-                  height: theme.map.hoverMarkerScale * 2, borderRadius: theme.map.hoverMarkerScale,
-                }} />
-            </Marker>
-          )}
-        </MapView>
+        googleCanvas
+      )}
+      {/* The follow camera already centers the point. A second marker update can lag behind it. */}
+      {tracking && (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, !isFullscreen && mapInsets, styles.pivotContainer]}>
+          <View testID="playback-pivot" style={{ width: 2 * theme.map.hoverMarkerScale, height: 2 * theme.map.hoverMarkerScale,
+            borderRadius: theme.map.hoverMarkerScale, backgroundColor: theme.dots.mapActive }} />
+        </View>
       )}
       {isFullscreen ? (
         <SafeAreaView pointerEvents="box-none" style={StyleSheet.absoluteFill}>
@@ -515,7 +586,7 @@ function RouteMapContent({
               importantForAccessibility={showPicker ? "no-hide-descendants" : "auto"}>
               <View style={styles.mapContent}>
                 <View style={[styles.expandedChart, { backgroundColor: profileFullscreenBackgroundColor }]}>
-                  <ChartPanel route={route} prepared={prepared} selected={selected} onSelect={selectChartPoint}
+                  <ChartPanel playback={playback} route={route} prepared={prepared} selected={selected} onSelect={selectChartPoint}
                     controlTextColor={controlTextColor} profileAccentColor={appearance?.profileAccentColor} />
                 </View>
                 {renderTopControls("profile")}
@@ -569,12 +640,13 @@ function ExpandIcon({ color }: { color: string }) {
 }
 
 function ChartPanel({
-  expand, route, prepared, selected, onSelect, controlTextColor, profileAccentColor, profileHeaderAccentColor,
+  playback, expand, route, prepared, selected, onSelect, controlTextColor, profileAccentColor, profileHeaderAccentColor,
 }: {
   route: RouteConfig;
   prepared: PreparedRoute;
   selected?: ElevationPoint;
   onSelect: ChartSelection;
+  playback: RoutePlayback;
   expand?: { label: string; onPress: () => void; collapsed: boolean; onToggle: () => void };
   controlTextColor: string;
   profileAccentColor?: string;
@@ -591,13 +663,10 @@ function ChartPanel({
 
   return (
     <>
-      {expand && (
+      {expand ? (
         <View style={[styles.chartHeader, { backgroundColor: tooltip.background }]}>
-          {selected && <ProfileDetails route={route} selected={selected} markers={prepared.markers} compact
-            profileAccentColor={profileAccentColor} profileHeaderAccentColor={profileHeaderAccentColor} />}
-          {expand.collapsed && !selected && (
-            <Text style={{ flex: 1, marginLeft: 6, color: tooltip.textColor }}>{routeMap.profileTitle}</Text>
-          )}
+          <PlaybackControls playback={playback} color={controlTextColor} />
+          <View style={{ flex: 1 }} />
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: !expand.collapsed }}
             accessibilityLabel={expand.collapsed ? routeMap.restoreProfile : routeMap.collapseProfile}
             onPress={expand.onToggle} style={styles.toggle}>
@@ -610,11 +679,24 @@ function ChartPanel({
             onPress={expand.onPress} style={styles.toggle}>
             <ExpandIcon color={controlTextColor} />
           </Pressable>
+          {selected && (
+            <View style={styles.details}>
+              <ProfileDetails route={route} selected={selected} markers={prepared.markers} compact
+                profileAccentColor={profileAccentColor} profileHeaderAccentColor={profileHeaderAccentColor} />
+            </View>
+          )}
+          {expand.collapsed && !selected && (
+            <Text style={[styles.details, { color: tooltip.textColor }]}>{routeMap.profileTitle}</Text>
+          )}
+        </View>
+      ) : (
+        <View style={{ alignSelf: "center" }}>
+          <PlaybackControls playback={playback} color={controlTextColor} />
         </View>
       )}
       {!expand?.collapsed && (
         <View style={[styles.chartBody, expand && styles.compactChartBody]} onLayout={measure}>
-          <ElevationChart key={route.id} route={route} prepared={prepared}
+          <ElevationChart key={route.id} route={route} prepared={prepared} playback={playback}
             selected={selected} onSelect={onSelect} bottomInset={expand ? 5 : 16}
             profileAccentColor={profileAccentColor} {...layout} />
           {!expand && selected && <ProfileDetails route={route} selected={selected} markers={prepared.markers}
@@ -629,6 +711,7 @@ const styles = StyleSheet.create({
   container: { position: "relative", overflow: "hidden" },
   defaultSize: { minHeight: 320, flex: 1 },
   mapContent: { flex: 1 },
+  pivotContainer: { alignItems: "center", justifyContent: "center" },
   modal: { flex: 1, backgroundColor: "#020617" },
   topControls: {
     position: "absolute", top: 10, left: 10, right: 10,
@@ -646,13 +729,14 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   chart: {
-    position: "absolute", left: 10, right: 10, bottom: 10, height: 220,
+    position: "absolute", left: 10, right: 10, bottom: 10, height: 250,
     overflow: "hidden", borderRadius: 12, backgroundColor: "rgba(15, 23, 42, 0.85)",
   },
   collapsedChart: { height: "auto" },
   landscapeChart: { right: "45%" },
   expandedChart: { flex: 1, backgroundColor: "#020617", paddingHorizontal: 16, paddingTop: 64 },
-  chartHeader: { minHeight: 44, paddingHorizontal: 5, flexDirection: "row", alignItems: "center", justifyContent: "flex-end" },
+  chartHeader: { minHeight: 44, paddingHorizontal: 5, flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
+  details: { width: "100%", paddingBottom: 5 },
   toggle: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   chartBody: { flex: 1 },
   compactChartBody: { marginHorizontal: 5 },

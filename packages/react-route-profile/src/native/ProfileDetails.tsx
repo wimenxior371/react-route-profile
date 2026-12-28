@@ -53,7 +53,7 @@ export function ProfileDetails({ route, selected, markers, compact, profileAccen
 }
 
 const styles = StyleSheet.create({
-  compact: { flex: 1, minWidth: 0, alignSelf: "stretch", justifyContent: "center", paddingHorizontal: 6, paddingVertical: 2 },
+  compact: { minWidth: 0, alignSelf: "stretch", justifyContent: "center", paddingHorizontal: 6, paddingVertical: 2 },
   measurements: { fontSize: 12, lineHeight: 14 },
   segments: { fontSize: 10, lineHeight: 12 },
   floating: { position: "absolute", top: 0, right: 4, paddingHorizontal: 6, paddingVertical: 4 },

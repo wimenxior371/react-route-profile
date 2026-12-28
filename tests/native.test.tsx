@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, createContext, forwardRef, useImperativeHandle, useLayoutEffect, type ReactNode } from "react";
 import { mount } from "./dom";
 import { points, route } from "./fixture";
@@ -19,6 +19,7 @@ const getCamera = mock(async () => ({
 type Coordinate = { latitude: number; longitude: number };
 type ResponderEvent = { nativeEvent: { locationX: number; locationY?: number; pageX?: number; pageY?: number } };
 type NativeProps = {
+  testID?: string;
   children?: ReactNode;
   coordinate?: Coordinate;
   accessibilityLabel?: string;
@@ -59,6 +60,7 @@ let mountedCamera: MapProps["initialCamera"];
 let closeModal: () => void;
 
 mock.module("react-native", () => ({
+  AppState: { addEventListener: () => ({ remove() {} }) },
   Alert: { alert: mock() },
   Switch: ({ accessibilityLabel, value, onValueChange }: { accessibilityLabel: string; value: boolean; onValueChange: (enabled: boolean) => void }) =>
     <button role="switch" aria-label={accessibilityLabel} aria-checked={value} onClick={() => onValueChange(!value)} />,
@@ -70,7 +72,7 @@ mock.module("react-native", () => ({
     const { children, accessibilityLabel, accessibilityValue, onLayout, onResponderMove } = props;
     useLayoutEffect(() => { onLayout?.({ nativeEvent: { layout: chartSize } }); }, []);
     if (onResponderMove) controls = props;
-    return <div aria-label={accessibilityLabel} data-distance={accessibilityValue?.now}>{children}</div>;
+    return <div data-testid={props.testID} aria-label={accessibilityLabel} data-distance={accessibilityValue?.now}>{children}</div>;
   },
   Pressable({ children, accessibilityLabel, onAccessibilityAction, ...handlers }: NativeProps & typeof pressChart) {
     if (onAccessibilityAction) pressChart = handlers;
@@ -123,9 +125,11 @@ mock.module("react-native-maps", () => ({
     useImperativeHandle(ref, () => ({ setCamera, animateCamera, getCamera }), []);
     return <div data-provider={props.provider}>{children}</div>;
   }),
-  Marker: forwardRef(({ coordinate, children, title, accessibilityLabel, onPress }: NativeProps & { title?: string; onPress: () => void }, ref) => {
+  Marker: forwardRef(({ coordinate, children, title, accessibilityLabel, onPress, tracksViewChanges }: NativeProps & {
+    title?: string; onPress: () => void; tracksViewChanges?: boolean;
+  }, ref) => {
     useImperativeHandle(ref, () => ({ setCoordinates: setMarkerCoordinates }), []);
-    return <div data-marker={title ?? accessibilityLabel ?? "active"} data-callout={title} data-latitude={coordinate?.latitude} onClick={onPress}>{children}</div>;
+    return <div data-track={tracksViewChanges} data-marker={title ?? accessibilityLabel ?? "active"} data-callout={title} data-latitude={coordinate?.latitude} onClick={onPress}>{children}</div>;
   }),
   Polyline({ coordinates, strokeColor, lineDashPattern }: { coordinates: unknown[]; strokeColor: string; lineDashPattern?: number[] }) {
     return <div data-polyline={coordinates.length} data-stroke={strokeColor} data-dash={lineDashPattern?.join(",")} />;
@@ -279,6 +283,139 @@ test("recenter uses the latest host location and restores the nearest route poin
   await view.render(<RouteMap route={route} allowFullscreen={false} userLocation={null} />);
   expect(centerButton()).toBeNull();
   expect(locationMarker()).toBeNull();
+});
+
+test("playback follows the route clock, pauses, changes speed, jumps and stops at the finish", async () => {
+  const button = (label: string) => view.container.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]');
+  const press = async (label: string) => act(async () => button(label)!.click());
+  let now = 0;
+  const clock = spyOn(performance, "now").mockImplementation(() => now);
+  let tick: (() => void) | undefined;
+  const timer = spyOn(globalThis, "setInterval").mockImplementation(((callback: () => void) => {
+    tick = callback;
+    return 42;
+  }) as typeof setInterval);
+  const clear = spyOn(globalThis, "clearInterval").mockImplementation(() => { tick = undefined; });
+  const advance = async (ms: number) => {
+    now += ms;
+    await act(async () => { tick!(); });
+  };
+  const center = () => setCamera.mock.calls.at(-1)?.[0].center;
+  const path = createProfilePath([points.map(({ lat, lng }) => ({ latitude: lat, longitude: lng }))])!;
+  try {
+    await view.render(<RouteMap route={route} defaultFullscreen={false} userLocation={{ latitude: 49, longitude: 21 }} />);
+    getCamera.mockResolvedValueOnce({ ...mountedCamera, zoom: 10, altitude: 0, heading: 0, pitch: 0 });
+    await press("Play route");
+    expect(setCamera.mock.calls.at(-1)?.[0].zoom).toBe(15);
+    expect(center()).toEqual({ latitude: 48, longitude: 20 });
+    setMarkerCoordinates.mockClear();
+    await advance(800);
+    expect(center()).toEqual(path.atFraction(400 / 4000).coordinate);
+    const pivot = () => view.container.querySelector('[data-testid="playback-pivot"]');
+    const ridge = () => view.container.querySelector('[data-marker="Ridge"]');
+    expect(pivot()).toBeTruthy();
+    expect(view.container.querySelector('[data-marker="active"]')).toBeNull();
+    expect(ridge()?.getAttribute("data-track")).toBe("false");
+    expect(setMarkerCoordinates).not.toHaveBeenCalled();
+    const updates = setCamera.mock.calls.length;
+    dimensions = { width: 820, height: 390 };
+    await view.render(<RouteMap route={route} defaultFullscreen={false} userLocation={{ latitude: 49, longitude: 21 }} />);
+    expect(setCamera).toHaveBeenCalledTimes(updates);
+    await press("Pause route");
+    expect(tick).toBeUndefined();
+    expect(pivot()).toBeNull();
+    expect(ridge()?.getAttribute("data-track")).toBe("true");
+    expect(Number(view.container.querySelector('[data-marker="active"]')?.getAttribute("data-latitude")))
+      .toBeCloseTo(center().latitude);
+    now += 15000;
+    await press("Play route");
+    expect(setCamera.mock.calls.at(-1)?.[0].zoom).toBe(16);
+    expect(center()).toEqual(path.atFraction(400 / 4000).coordinate);
+    await press("Playback speed");
+    expect(button("Playback speed")?.textContent).toBe("1.5×");
+    await advance(800);
+    expect(center()).toEqual(path.atFraction(1000 / 4000).coordinate);
+    await press("Playback speed");
+    expect(button("Playback speed")?.textContent).toBe("2×");
+    await advance(800);
+    expect(center()).toEqual(path.atFraction(1800 / 4000).coordinate);
+    await press("Next route point");
+    expect(center()).toEqual({ latitude: 49, longitude: 21 });
+    await press("Previous route point");
+    expect(center()).toEqual({ latitude: 48, longitude: 20 });
+    await advance(3999);
+    expect(tick).toBeDefined();
+    await advance(1);
+    expect(tick).toBeUndefined();
+    expect(controls.accessibilityValue?.now).toBe(4000);
+    expect(button("Play route")).toBeTruthy();
+    await press("Playback speed");
+    expect(button("Playback speed")?.textContent).toBe("1×");
+    await press("Play route");
+    expect(controls.accessibilityValue?.now).toBe(0);
+    await tapProfile(210);
+    expect(tick).toBeUndefined();
+    expect(controls.accessibilityValue?.now).toBe(2200);
+    await press("Play route");
+    // An 8 km profile covers the same 400 meters in 800 ms at 1× as the 4 km profile.
+    const longer = points.map(point => ({ ...point, distance: point.distance * 2 }));
+    const geoJson = { features: [{
+      geometry: { type: "LineString", coordinates: longer.map(point => [point.lng, point.lat]) },
+      properties: { elevationProfile: { points: longer } },
+    }, ...Array.from({ length: 11 }, (_, index) => ({
+      geometry: { type: "Point", coordinates: [20 + index / 5, 48 + index / 5] },
+      properties: { name: `Stop ${index + 1}` },
+    }))] };
+    await view.render(<RouteMap route={{ ...route, id: "other", geoJson }} />);
+    expect(tick).toBeUndefined();
+    await press("Play route");
+    await advance(800);
+    expect(center()).toEqual(path.atFraction(400 / 8000).coordinate);
+    // The chart scrolls between elevation samples, before the cursor can leave the viewport.
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 3, animated: false });
+    await advance(800);
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 6, animated: false });
+    await press("Pause route");
+  } finally {
+    clear.mockRestore();
+    timer.mockRestore();
+    clock.mockRestore();
+  }
+});
+
+test("profileDistance opens at zero ahead of GPS and refocuses a mounted map on demand", async () => {
+  const render = (profileDistance?: number) => view.render(
+    <RouteMap route={{ ...route, profileDistance }} defaultFullscreen={false}
+      userLocation={{ latitude: 49, longitude: 21 }} />
+  );
+  const active = () => view.container.querySelector("[data-marker='active']")?.getAttribute("data-latitude");
+  await render(0);
+  expect(mountedCamera.center).toEqual({ latitude: 48, longitude: 20 });
+  expect(setCamera).not.toHaveBeenCalled();
+  expect(active()).toBe("48");
+  expect(view.container.textContent).toContain("Elevation: 415 m");
+
+  await render(4000);
+  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 50, longitude: 22 } });
+  expect(active()).toBe("50");
+  expect(view.container.textContent).toContain("Elevation: 650 m");
+
+  await tapProfile(210);
+  setCamera.mockClear();
+  await render(4000);
+  await render();
+  expect(setCamera).not.toHaveBeenCalled();
+  expect(view.container.textContent).toContain("Elevation: 800 m");
+  await render(4000);
+  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 50, longitude: 22 } });
+  expect(active()).toBe("50");
+});
+
+test("a distance between profile samples leaves the initial location behavior intact", async () => {
+  await view.render(<RouteMap route={{ ...route, profileDistance: 1 }} defaultFullscreen={false}
+    userLocation={{ latitude: 50, longitude: 22 }} />);
+  expect(mountedCamera.center).toEqual({ latitude: 50, longitude: 22 });
+  expect(view.container.textContent).toContain("Elevation: 650 m");
 });
 
 test("starts at the on-route location and merges the location and profile markers", async () => {
@@ -673,7 +810,7 @@ test("keeps selection when opening and dismissing the localized expanded chart",
   expect(expand.getAttribute("aria-label")).toBe("Routenprofil erweitern");
   await act(async () => expand.click());
   expect(view.container.querySelector("[role='dialog']")?.textContent).toContain("800 m");
-  const close = view.container.querySelector("[role='dialog'] button");
+  const close = view.container.querySelector("[role='dialog'] button[aria-label='Routenprofil minimieren']");
   expect(close?.getAttribute("aria-label")).toBe("Routenprofil minimieren");
   await act(async () => close?.click());
   expect(view.container.querySelector("[role='dialog']")).toBeNull();
@@ -1380,6 +1517,10 @@ test("Mapbox shares the native chart, camera, route points and fullscreen state"
   expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({ centerCoordinate: [20, 48], zoomLevel: 12 }));
   await act(async () => { mapbox.onMapIdle(); mapbox.onMapIdle(); });
   expect(ready).toHaveBeenCalledTimes(2);
+  await view.render(<RouteMap routes={[route, { ...next, profileDistance: 4000 }]}
+    provider={{ ...provider, offlineRegion }} />);
+  expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({ centerCoordinate: [22, 50] }));
+  expect(view.container.textContent).toContain("Elevation: 650 m");
 
   const { Platform } = await import("react-native");
   const original = Platform.OS;
@@ -1500,6 +1641,8 @@ test("native taps fly once on release, while drags and surface labels do not lau
 
 function pivotFlightFixture() {
   reduceMotion = false;
+  const drawCursor = mock((_coordinate: number[]) => {});
+  const drawTerrain = mock(() => null);
   const pathPoints = points.map((p, i) => ({ ...p, lat: i === 2 ? 48.02 : 48, lng: i === 0 ? 20 : 20.04 }));
   const bend = { ...route, geoJson: { features: [{
     geometry: { type: "LineString", coordinates: pathPoints.map(p => [p.lng, p.lat]) },
@@ -1516,11 +1659,16 @@ function pivotFlightFixture() {
       useImperativeHandle(ref, () => ({ setCamera }));
       return null;
     }),
-    RasterDemSource: () => null, Images: () => null, ShapeSource: () => null,
+    ShapeSource({ id, shape }: { id: string; shape: { coordinates: number[] } }) {
+      if (id === "cursor") drawCursor(shape.coordinates);
+      return null;
+    },
+    RasterDemSource: drawTerrain, Images: () => null,
     Terrain: () => null, LineLayer: () => null, CircleLayer: () => null, HillshadeLayer: () => null,
   };
   const provider = { type: "mapbox" as const, accessToken: "pk.native", sdk };
   return {
+    drawCursor, drawTerrain,
     render: (type = MapboxMapType.Outdoors3D, samples = pathPoints) => {
       const feature = bend.geoJson.features[0];
       const geoJson = { features: [{ ...feature, properties: { elevationProfile: { points: samples } } }] };
@@ -1534,6 +1682,70 @@ function pivotFlightFixture() {
     idle: () => act(async () => mapbox.onMapIdle()),
   };
 }
+
+test("Play and both waypoint buttons fly with automatic heading before the clock continues", async () => {
+  const { render, drawCursor, drawTerrain } = pivotFlightFixture();
+  await render();
+  expect(drawTerrain).toHaveBeenCalled();
+  drawTerrain.mockClear();
+  const press = (label: string) => act(async () => {
+    view.container.querySelector<HTMLElement>('[aria-label="' + label + '"]')!.click();
+  });
+  let now = 0;
+  let tick: FrameRequestCallback;
+  const clock = spyOn(performance, "now").mockImplementation(() => now);
+  const timer = spyOn(globalThis, "requestAnimationFrame").mockImplementation(callback => {
+    tick = callback;
+    return 42;
+  });
+  const flight = (centerCoordinate: number[]) => expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({
+    animationMode: "easeTo", animationDuration: 750, levelFlight: true, centerCoordinate, heading: expect.any(Number),
+  }));
+  try {
+    await press("Play route");
+    flight([20, 48]);
+    expect(setCamera.mock.calls.at(-1)?.[0].zoomLevel).toBe(14);
+    expect(setCamera.mock.calls.at(-1)?.[0].heading).toBeCloseTo(90);
+    now = 720;
+    await act(async () => tick(now));
+    expect(setCamera).toHaveBeenCalledTimes(1);
+    now = 870;
+    await act(async () => tick(now));
+    expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({
+      animationDuration: 0, animationMode: "none", heading: expect.any(Number),
+    }));
+    const cursorX = () => Number(view.container.querySelector(`line[stroke='${theme.chart.cursorStroke}']`)?.getAttribute("x1"));
+    const firstX = cursorX();
+    const first = setCamera.mock.calls.at(-1)?.[0].centerCoordinate;
+    const pivot = () => view.container.querySelector('[data-testid="playback-pivot"]');
+    expect(pivot()).toBeTruthy();
+    drawCursor.mockClear();
+    now += 16;
+    await act(async () => tick(now));
+    const second = setCamera.mock.calls.at(-1)?.[0];
+    expect(drawCursor).not.toHaveBeenCalled();
+    expect(drawTerrain).not.toHaveBeenCalled();
+    expect(second.levelFlight).toBeUndefined();
+    expect(second.centerCoordinate[0]).toBeGreaterThan(first[0]);
+    expect(second.centerCoordinate[1]).toBeCloseTo(48);
+    const secondX = cursorX();
+    expect(secondX).toBeGreaterThan(firstX);
+    await press("Pause route");
+    expect(cursorX()).toBe(secondX);
+    expect(pivot()).toBeNull();
+    expect(drawCursor).toHaveBeenLastCalledWith(second.centerCoordinate);
+    await press("Next route point");
+    flight([20.04, 48.02]);
+    expect(setCamera.mock.calls.at(-1)?.[0].heading).toBeCloseTo(0);
+    await press("Automatic route heading");
+    await press("Previous route point");
+    flight([20, 48]);
+    expect(setCamera.mock.calls.at(-1)?.[0].heading).toBeCloseTo(90);
+  } finally {
+    timer.mockRestore();
+    clock.mockRestore();
+  }
+});
 
 test("Mapbox flies to the pivot and automatically rotates in the same camera command", async () => {
   const { render, change: atCorner } = pivotFlightFixture();

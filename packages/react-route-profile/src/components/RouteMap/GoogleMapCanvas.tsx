@@ -1,9 +1,11 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, type CSSProperties, type RefObject } from "react";
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM_HORIZONTAL,
   DEFAULT_ZOOM_VERTICAL,
 } from "../../constants";
+import { deltaLongitude } from "../../profilePath";
+import { PLAYBACK_MIN_ZOOM, type PlaybackFrame } from "../../useRoutePlayback";
 import { googleSurfaceRuns, routeLineColor } from "../../routeSurfaces";
 import type { PreparedRoute } from "../../prepareRoute";
 import { useTheme } from "../../theme-provider";
@@ -11,17 +13,16 @@ import type { RouteConfig } from "../../types";
 import { useWaypointStyle } from "./useWaypointStyle";
 import { findNearestPointByCoordinates } from "./ElevationChart/utils";
 import styles from "./GoogleMapCanvas.module.css";
-import { HoverStateChangeSource, useHover, type HoverState } from "./HoverContext";
+import { HoverStateChangeSource, useHover, useProfileCenter, type HoverState } from "./HoverContext";
 import { googleMapTypes, type GoogleMapType } from "../../mapTypes";
 
 interface GoogleMapCanvasProps {
   textured?: boolean;
-  maxDistance?: number;
   mapType?: GoogleMapType;
   standardGoogleControl?: boolean;
   onGoogleTypeChange?: (type: GoogleMapType) => void;
   route: RouteConfig;
-  lines: PreparedRoute["lines"];
+  prepared: PreparedRoute;
   height: number | string;
   isHorizontal: boolean;
   builtInControls?: boolean;
@@ -34,8 +35,7 @@ interface GoogleMapCanvasProps {
 export const GoogleMapCanvas = ({
   route,
   textured = false,
-  maxDistance = 0,
-  lines,
+  prepared,
   height,
   isHorizontal,
   mapType,
@@ -48,16 +48,19 @@ export const GoogleMapCanvas = ({
   onMapPointerDown,
 }: GoogleMapCanvasProps) => {
   const theme = useTheme();
-  const { hover, setHover } = useHover();
+  const { hover, setHover, playback } = useHover();
+  const tracking = playback.playing && hover.frame?.jump === false;
   const ref = useRef<HTMLDivElement | null>(null);
   const highlightMarkerRef = useRef<google.maps.Marker | null>(null);
+  const cancelFlight = useRef<() => void>(undefined);
   const localMapRef = useRef<google.maps.Map | null>(null);
   const mapRef = hostMapRef ?? localMapRef;
   const moveListenerRef = useRef<google.maps.MapsEventListener | null>(null);
+  const { lines, maxDistance } = prepared;
   const [points] = lines;
   const showStandardControl = standardGoogleControl && (builtInControls ?? true);
   const waypointStyle = useWaypointStyle();
-  const center = route.center || DEFAULT_CENTER;
+  const center = useProfileCenter(route, prepared) ?? route.center ?? DEFAULT_CENTER;
   const zoom =
     (isHorizontal && (route.zoomHorizontal || DEFAULT_ZOOM_HORIZONTAL)) ||
     route.zoomVertical ||
@@ -227,7 +230,7 @@ export const GoogleMapCanvas = ({
       "mousemove",
       (e: google.maps.MapMouseEvent) => {
         const latLng = e.latLng;
-        if (!latLng || !points) return;
+        if (playback.playing || !latLng || !points) return;
         const nearest = findNearestPointByCoordinates(points, {
           lat: latLng.lat(),
           lng: latLng.lng(),
@@ -246,12 +249,18 @@ export const GoogleMapCanvas = ({
       moveListenerRef.current?.remove();
       moveListenerRef.current = null;
     };
-  }, [points, setHover]);
+  }, [points, setHover, playback.playing]);
 
   useEffect(() => {
     if (!ref.current || !window.google?.maps) return;
     const mapInstance = mapRef.current;
     if (!mapInstance) return;
+    if (tracking) {
+      // The map centers the playback point itself. Detach the geographic marker once.
+      highlightMarkerRef.current?.setMap(null);
+      highlightMarkerRef.current = null;
+      return;
+    }
     if (hover.lat == null || hover.lng == null) {
       if (highlightMarkerRef.current) {
         highlightMarkerRef.current.setMap(null);
@@ -275,22 +284,76 @@ export const GoogleMapCanvas = ({
     } else {
       highlightMarkerRef.current.setIcon(icon);
     }
-    if (onHighlightPosition) {
+    if (onHighlightPosition && !hover.frame) {
       onHighlightPosition(highlightMarkerRef.current, { ...hover, lat: hover.lat, lng: hover.lng });
     } else {
+      if (hover.frame) onHighlightPosition?.(null);
       highlightMarkerRef.current.setPosition({ lat: hover.lat, lng: hover.lng });
     }
     highlightMarkerRef.current.setMap(mapInstance);
-  }, [hover, theme, onHighlightPosition]);
+  }, [hover, theme, onHighlightPosition, tracking]);
+
+  const { subscribe } = playback;
+  useEffect(() => subscribe(({ position, heading }) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const center = { lat: position.coordinate.latitude, lng: position.coordinate.longitude };
+    const rotate = map.getRenderingType?.() === "VECTOR" && heading != null;
+    map.moveCamera({ center, ...(rotate && { heading }),
+      ...((map.getZoom() ?? 0) < PLAYBACK_MIN_ZOOM && { zoom: PLAYBACK_MIN_ZOOM }) });
+  }), [mapRef, subscribe]);
+
+  useEffect(() => {
+    if (!mapRef.current || !hover.frame?.jump) return;
+    const cancel = flyOver(mapRef.current, hover.frame);
+    cancelFlight.current = cancel;
+    return cancel;
+  }, [hover.frame, mapRef]);
 
   return (
     <div
       ref={ref}
       className={styles.rrpMapCanvas}
-      onPointerDownCapture={onMapPointerDown}
+      onPointerDownCapture={() => { playback.pause(); cancelFlight.current?.(); onMapPointerDown?.(); }}
+      data-tracking={tracking || undefined}
       style={{
         height,
-      }}
+        "--rrp-pivot-size": theme.map.hoverMarkerScale * 2 + "px",
+        "--rrp-pivot-color": theme.dots.mapActive,
+      } as CSSProperties}
     />
   );
 };
+
+// Google panTo can snap across long distances. Drive the center and bearing together
+// so a flight to a distant waypoint takes the same time as the playback clock allows.
+function flyOver(map: google.maps.Map, frame: PlaybackFrame) {
+  const { latitude: lat, longitude: lng } = frame.position.coordinate;
+  const origin = map.getCenter?.();
+  const rotate = map.getRenderingType?.() === "VECTOR" && frame.heading != null;
+  const fromZoom = map.getZoom();
+  const zoom = frame.minZoom != null ? Math.max(fromZoom ?? 0, frame.minZoom) : undefined;
+  if (!origin || !frame.duration) {
+    map.moveCamera({ center: { lat, lng }, ...(rotate && { heading: frame.heading }), ...(zoom != null && { zoom }) });
+    return;
+  }
+
+  const heading = map.getHeading() ?? 0;
+  const turn = deltaLongitude(heading, frame.heading ?? heading);
+  const fromLat = origin.lat();
+  const fromLng = origin.lng();
+  const dx = deltaLongitude(fromLng, lng);
+  const start = performance.now();
+  let id = requestAnimationFrame(advance);
+  function advance(now: number) {
+    const t = Math.min(1, Math.max(0, (now - start) / frame.duration));
+    const progress = t * t * (3 - 2 * t);
+    map.moveCamera({
+      center: { lat: fromLat + (lat - fromLat) * progress, lng: fromLng + dx * progress },
+      ...(rotate && { heading: heading + turn * progress }),
+      ...(zoom != null && fromZoom != null && { zoom: fromZoom + (zoom - fromZoom) * progress }),
+    });
+    if (t < 1) id = requestAnimationFrame(advance);
+  }
+  return () => cancelAnimationFrame(id);
+}

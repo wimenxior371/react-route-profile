@@ -127,6 +127,7 @@ export function createProfilePath(lines: readonly (readonly RouteCoordinate[])[]
     },
 
     at,
+    atFraction: (fraction: number) => at(clampFraction(fraction) * total),
 
     /** Forward bearing over roughly 1.5 km of route, using the local Mercator scale. */
     headingAhead(distance = 0): number {

@@ -13,6 +13,8 @@ export const terrain3D = {
   pitch: 55,
 } as const;
 
+// Keep the line and its textures aligned as Mapbox changes tile detail on tilted terrain.
+export const routeSourceOptions = { tolerance: 0.1, buffer: 192 } as const;
 export const routeCenterline = { id: "track-center", color: "#fff", width: 1 } as const;
 
 export const outdoorsStyleURL = `mapbox://styles/mapbox/${outdoorsStyle}`;

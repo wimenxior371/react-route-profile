@@ -4,8 +4,8 @@ import { useMapType } from "../mapTypes";
 import { MapTypeControl } from "../components/RouteMap/MapTypeControl";
 import { useOrientation } from "../hooks/useOrientation";
 import { I18nProvider, useI18n } from "../i18n";
-import { prepareRoute } from "../prepareRoute";
-import { createProfilePath, type RouteCoordinate } from "../profilePath";
+import { prepareRoute, type PreparedRoute } from "../prepareRoute";
+import type { RouteCoordinate } from "../profilePath";
 import { theme as defaultTheme } from "../theme";
 import { ThemeProvider, useTheme } from "../theme-provider";
 import type { RouteConfig } from "../types";
@@ -42,7 +42,9 @@ const RenderLoader = ({
 export const RouteMap = <P extends Provider = "google">(props: RouteMapProps<P>) => {
   const [routeId, setRouteId] = useState<string>();
   const route = props.route ?? props.routes?.find(({ id }) => id === routeId) ?? props.routes?.[0];
-  if (!route) return null;
+  const geoJson = route?.geoJson;
+  const prepared = useMemo(() => geoJson && prepareRoute(geoJson), [geoJson]);
+  if (!route || !prepared) return null;
 
   const theme = props.colorScheme === "light" ? {
     ...props.theme,
@@ -52,8 +54,8 @@ export const RouteMap = <P extends Provider = "google">(props: RouteMapProps<P>)
 
   return (
     <I18nProvider lang={props.lang ?? "en"}>
-      <HoverProvider>
-        <RouteMapContent {...props} theme={theme} activeRoute={route} setRouteId={setRouteId} />
+      <HoverProvider routeId={route.id} prepared={prepared}>
+        <RouteMapContent {...props} theme={theme} activeRoute={route} prepared={prepared} setRouteId={setRouteId} />
       </HoverProvider>
     </I18nProvider>
   );
@@ -68,6 +70,7 @@ const RouteMapContent = ({
   showMapTypeControl,
   onMapTypeChange,
   activeRoute: route,
+  prepared,
   routes,
   renderRoutePicker,
   setRouteId,
@@ -79,7 +82,7 @@ const RouteMapContent = ({
   style,
   theme = defaultTheme,
   colorScheme = "dark",
-}: RouteMapProps & { activeRoute: RouteConfig; setRouteId: (value: string) => void }) => {
+}: RouteMapProps & { activeRoute: RouteConfig; prepared: PreparedRoute; setRouteId: (value: string) => void }) => {
   const types = useMapType(provider, { mapType, routeLineStyle, excludedMapTypes, showMapTypeControl, onMapTypeChange });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const centerRef = useRef<((location: RouteCoordinate) => void) | null>(null);
@@ -103,8 +106,6 @@ const RouteMapContent = ({
     width: viewport.width,
     height: viewport.height,
   });
-  const geoJson = route.geoJson;
-  const prepared = useMemo(() => prepareRoute(geoJson), [geoJson]);
   const mapHeight = fallback ? "100dvh" : height;
   const portrait = !isHorizontal;
 
@@ -155,8 +156,8 @@ const RouteMapContent = ({
             <RenderLoader message={status === Status.FAILURE ? routeMap.googleMapsFailure : undefined} height={mapHeight} />
           )}>
             <ExpoWebMapCanvas textured={types.textured} mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
-              onGoogleTypeChange={types.onGoogleTypeChange} route={route} lines={prepared.lines} height={mapHeight} isHorizontal={isHorizontal}
-              mapRef={mapRef} userLocation={userLocation} maxDistance={prepared.maxDistance} builtInControls={isHorizontal} fullscreenControl={false} />
+              onGoogleTypeChange={types.onGoogleTypeChange} route={route} prepared={prepared} height={mapHeight} isHorizontal={isHorizontal}
+              mapRef={mapRef} userLocation={userLocation} builtInControls={isHorizontal} fullscreenControl={false} />
           </Wrapper>
         )}
         {!isChartExpanded && (
@@ -176,17 +177,14 @@ const RouteMapContent = ({
   );
 };
 
-function ExpoWebMapCanvas({ userLocation, maxDistance, ...canvas }: ComponentProps<typeof GoogleMapCanvas> & {
+function ExpoWebMapCanvas({ userLocation, ...canvas }: ComponentProps<typeof GoogleMapCanvas> & {
   mapRef: RefObject<google.maps.Map | null>;
   userLocation?: RouteCoordinate | null;
-  maxDistance: number;
 }) {
   const { colors } = useTheme();
-  const { mapRef, lines } = canvas;
+  const { mapRef, prepared: { path, maxDistance } } = canvas;
   const movingMarker = useRef<google.maps.Marker | null>(null);
   const reduceMotion = useRef(true);
-  const path = useMemo(() => createProfilePath(lines.map((line) =>
-    line.map(([longitude, latitude]) => ({ latitude, longitude })))), [lines]);
 
   useEffect(() => {
     const preference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -231,5 +229,5 @@ function ExpoWebMapCanvas({ userLocation, maxDistance, ...canvas }: ComponentPro
     return () => { marker.setMap(null); };
   }, [colors.primary, mapRef, userLocation]);
 
-  return <GoogleMapCanvas {...canvas} maxDistance={maxDistance} onHighlightPosition={updateHighlight} onMapPointerDown={cancelPending} />;
+  return <GoogleMapCanvas {...canvas} onHighlightPosition={updateHighlight} onMapPointerDown={cancelPending} />;
 }

@@ -125,6 +125,12 @@ export const isCloseCheck = (
   );
 };
 
+export function getProfileSample(points: readonly ElevationPoint[], distance?: number) {
+  if (distance === undefined) return;
+  const index = getNearestSampleIndex(points, distance);
+  return index !== null && points[index].distance === distance ? points[index] : undefined;
+}
+
 export function getNearestSampleIndex(points: ReadonlyArray<{ distance: number }>, distance: number) {
   if (!points.length) return null;
 

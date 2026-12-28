@@ -1,4 +1,19 @@
 .rrpMapCanvas {
   width: 100%;
   overflow: hidden;
+  position: relative;
+  isolation: isolate;
+}
+
+.rrpMapCanvas[data-tracking]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: var(--rrp-pivot-size);
+  height: var(--rrp-pivot-size);
+  border-radius: 50%;
+  background-color: var(--rrp-pivot-color);
+  pointer-events: none;
+  z-index: 1;
 }

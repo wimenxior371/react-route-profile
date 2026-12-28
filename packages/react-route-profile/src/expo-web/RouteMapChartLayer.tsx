@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PlaybackControls } from "../components/RouteMap/PlaybackControls";
 import { ProfileCollapseButton } from "../components/RouteMap/ProfileCollapseButton";
 import { MdFullscreen } from "react-icons/md";
 import { useI18n } from "../i18n";
@@ -28,7 +29,7 @@ export const RouteMapChartLayer = ({
   const [minimized, setMinimized] = useState(false);
   const collapsed = minimized && !isChartExpanded;
   const { chart, colors, tooltip } = useTheme();
-  const { hover, setHover } = useHover();
+  const { hover, setHover, playback: { subscribe, playing } } = useHover();
   const [tooltipHost, setTooltipHost] = useState<HTMLDivElement | null>(null);
   const [fixedAxis, setFixedAxis] = useState<HTMLDivElement | null>(null);
   const scrollViewport = useRef<HTMLDivElement>(null);
@@ -39,17 +40,29 @@ export const RouteMapChartLayer = ({
   const point = getHoveredPoint(points, hover) ?? (scrollable ? points[0] : undefined);
   const details = portrait && point && getProfileDetails(point, route, markers, messages);
 
-  const mapDistance = hover.source === HoverStateChangeSource.Map ? point?.distance : undefined;
+  const mapDistance = hover.source !== HoverStateChangeSource.Chart ? point?.distance : undefined;
 
   useEffect(() => {
     const viewport = scrollViewport.current;
-    if (!viewport || mapDistance === undefined) return;
+    if (!playing || !scrollable || !viewport) return;
+    const range = viewport.scrollWidth - viewport.clientWidth;
+    return subscribe(frame => {
+      const x = Math.round(range * frame.distance / maxDistance);
+      if (x === programmaticScroll.current) return;
+      viewport.scrollLeft = x;
+      programmaticScroll.current = viewport.scrollLeft;
+    });
+  }, [subscribe, playing, scrollable, maxDistance, isChartExpanded, collapsed]);
+
+  useEffect(() => {
+    const viewport = scrollViewport.current;
+    if (playing || !viewport || mapDistance === undefined) return;
     const { scrollWidth, scrollLeft, clientWidth } = viewport;
     const x = 4 + (scrollWidth - 4 - chart.margin.right) * mapDistance / maxDistance;
     if (x >= scrollLeft && x < scrollLeft + clientWidth) return;
     viewport.scrollLeft = x - clientWidth / 2;
     programmaticScroll.current = viewport.scrollLeft;
-  }, [chart.margin.right, mapDistance, maxDistance, isChartExpanded, collapsed]);
+  }, [playing, chart.margin.right, mapDistance, maxDistance, isChartExpanded, collapsed]);
 
   function selectScrolledPoint(viewport: HTMLDivElement) {
     const offset = programmaticScroll.current;
@@ -67,6 +80,7 @@ export const RouteMapChartLayer = ({
   return (
     <div className={[styles.rrpChartLayer, collapsed && styles.rrpCollapsed, isChartExpanded && styles.rrpChartLayerExpanded].filter(Boolean).join(" ")}>
       <div className={styles.rrpToolbar}>
+        <PlaybackControls />
         <div className={styles.rrpProfileDetails} style={{ color: tooltip.textColor }}>
           {collapsed && !details && messages.routeMap.profileTitle}
           {details && (

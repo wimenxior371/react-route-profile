@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   Pressable,
   ScrollView,
@@ -22,6 +22,7 @@ import {
   computeRoundedDomainAndTicks,
   getNearestSampleIndex, getTicksForDistance, isCloseCheck,
 } from "../components/RouteMap/ElevationChart/utils";
+import { useProfileCursor, type RoutePlayback } from "../useRoutePlayback";
 import type { PreparedRoute } from "../prepareRoute";
 import { clampSegment, formatSegmentLabel, getSegmentAtDistance } from "../profileSegments";
 import { ROUTE_STRIP_HEIGHT, SURFACE_STRIP_HEIGHT, SURFACE_TEXTURES } from "../surfaceTextures";
@@ -36,6 +37,7 @@ type Props = {
   route: RouteConfig;
   prepared: PreparedRoute;
   selected?: ElevationPoint;
+  playback: RoutePlayback;
   onSelect: ChartSelection;
   width: number;
   height: number;
@@ -44,14 +46,15 @@ type Props = {
 };
 
 export function ElevationChart({
-  route, prepared, selected, onSelect, width, height, bottomInset, profileAccentColor,
+  route, prepared, selected, playback, onSelect, width, height, bottomInset, profileAccentColor,
 }: Props) {
   const [surfaceTip, setSurfaceTip] = useState<string>();
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrollOffset = useRef(0);
   const userScrolling = useRef(false);
   const pressOrigin = useRef<{ x: number; y: number; moved: boolean; surface: boolean }>(null);
-  const { chart, colors, dots, marker, markerShape, tooltip } = useTheme();
+  const theme = useTheme();
+  const { chart, colors, dots, marker, markerShape, tooltip } = theme;
   const messages = useI18n();
   const { points, markers, maxDistance: distance, elevationRange, waypoints } = prepared;
   const stopCount = waypoints.length;
@@ -81,25 +84,118 @@ export function ElevationChart({
   const cursorPoint = selected ?? (scrollable ? points[0] : undefined);
   const cursorX = cursorPoint ? xAt(cursorPoint.distance) : undefined;
 
+  const { subscribe, playing } = playback;
   useEffect(() => {
-    if (!scrollable || viewportWidth <= 0 || cursorX === undefined || userScrolling.current || !scrollView.current) return;
+    if (!scrollable || !playing || !distance || scrollRange <= 0) return;
+    return subscribe(frame => {
+      if (userScrolling.current || !scrollView.current) return;
+      const x = Math.round(scrollRange * frame.distance / distance);
+      if (x === scrollOffset.current) return;
+      scrollOffset.current = x;
+      scrollView.current.scrollTo({ x, animated: false });
+    });
+  }, [scrollable, playing, distance, scrollRange, subscribe]);
+
+  useEffect(() => {
+    if (playing || !scrollable || viewportWidth <= 0 || cursorX === undefined || userScrolling.current || !scrollView.current) return;
     const offset = scrollOffset.current;
     if (cursorX >= offset && cursorX <= offset + viewportWidth) return;
 
     const x = Math.max(0, Math.min(scrollRange, cursorX - viewportWidth / 2));
     scrollView.current.scrollTo({ x, animated: false });
-  }, [cursorX, scrollRange, scrollable, viewportWidth]);
-
-  if (viewportWidth <= 0 || right <= left || plotBottom <= top || !points.length) return null;
+  }, [playing, cursorX, scrollRange, scrollable, viewportWidth]);
 
   const yAt = (value: number) => plotBottom - plotHeight * ((value - minY) / (maxY - minY || 1));
-  const distanceStep = Math.max(2000, Math.ceil(distance / (Math.max(2, Math.floor(plotWidth / 50)) * 1000)) * 1000);
-  const ticks = getTicksForDistance(distance, distanceStep).filter((value, index, values) =>
-    index === 0 || value === distance || distance - value >= distanceStep / 2 || values.length === 2
-  );
-  const path = points.map((point, index) =>
-    (index === 0 ? "M" : "L") + xAt(point.distance) + " " + yAt(point.elevation)
-  ).join(" ");
+  // Distance and elevation updates should not rebuild the route, labels or textures.
+  const graphics = useMemo(() => {
+    if (viewportWidth <= 0 || right <= left || plotBottom <= top || !points.length) return null;
+    const distanceStep = Math.max(2000, Math.ceil(distance / (Math.max(2, Math.floor(plotWidth / 50)) * 1000)) * 1000);
+    const ticks = getTicksForDistance(distance, distanceStep).filter((value, index, values) =>
+      index === 0 || value === distance || distance - value >= distanceStep / 2 || values.length === 2
+    );
+    const path = points.map((point, index) =>
+      (index === 0 ? "M" : "L") + xAt(point.distance) + " " + yAt(point.elevation)
+    ).join(" ");
+
+    const labelSpacing = scrollable ? SCROLL_LABEL_SPACING * distance / plotWidth : undefined;
+
+    const elevationAxis = (
+      <>
+        <Line x1={axisWidth - 0.5} x2={axisWidth - 0.5} y1={top} y2={axisY} stroke={chart.axisStroke} />
+        {heightTicks.map((value) => (
+          <SvgText key={value} x={axisWidth - 4} y={yAt(value) + 4} textAnchor="end"
+            fill={chart.axisStroke} fontSize={chart.yTickFontSize}>{value + " m"}</SvgText>
+        ))}
+      </>
+    );
+
+    const plot = (
+      <Svg width={contentWidth} height={height} pointerEvents="none">
+        <Defs>
+          {Object.entries(SURFACE_TEXTURES).map(([type, texture]) => (
+            <Pattern key={type} id={"surface-" + type} patternUnits="userSpaceOnUse"
+              width={texture.size.width} height={SURFACE_STRIP_HEIGHT} y={surfaceStripY}>
+              <Image href={{ uri: texture.file }} width={texture.size.width}
+                height={texture.size.height} y={SURFACE_STRIP_HEIGHT - texture.size.height} />
+            </Pattern>
+          ))}
+        </Defs>
+        {!scrollable && elevationAxis}
+        {heightTicks.map((value) => (
+          <Line key={value} x1={scrollable ? 0 : left} x2={right} y1={yAt(value)} y2={yAt(value)}
+            stroke={chart.gridStroke} strokeDasharray={chart.gridDasharray} />
+        ))}
+        {ticks.map((value) => (
+          <G key={value}>
+            <Line x1={xAt(value)} x2={xAt(value)} y1={top} y2={plotBottom}
+              stroke={chart.gridStroke} strokeDasharray={chart.gridDasharray} />
+            <SvgText x={xAt(value)} y={axisY + 14} textAnchor={scrollable && value === 0 ? "start" : "middle"}
+              fill={chart.axisStroke} fontSize={chart.xTickFontSize}>{Number((value / 1000).toFixed(1)) + " km"}</SvgText>
+          </G>
+        ))}
+        <Line x1={scrollable ? 0 : left} x2={right} y1={axisY} y2={axisY} stroke={chart.axisStroke} />
+        {route.surface?.map((surface) => {
+          const [start, end] = clampSegment(surface.segment, distance);
+          return end > start && (
+            <Rect key={surface.type + ":" + start + ":" + end} x={xAt(start)} y={surfaceStripY}
+              width={xAt(end) - xAt(start)} height={SURFACE_STRIP_HEIGHT} fill={"url(#surface-" + surface.type + ")"} />
+          );
+        })}
+        {route.routes?.map((segment) => {
+          const [start, end] = clampSegment(segment.segment, distance);
+          return end > start && (
+            <G key={segment.id + ":" + start + ":" + end}>
+              <Rect x={xAt(start)} y={routeStripY} width={xAt(end) - xAt(start)} height={ROUTE_STRIP_HEIGHT} fill={segment.color} />
+              <SvgText x={xAt((start + end) / 2)} y={routeStripY + 11} textAnchor="middle"
+                fill="#000" fontSize={10} fontWeight="600">{segment.id}</SvgText>
+            </G>
+          );
+        })}
+        <Path d={path} fill="none" stroke={colors.primary} strokeWidth={chart.lineStrokeWidth} />
+        {markers.map((waypoint, index) => {
+          const x = xAt(waypoint.distance);
+          const y = yAt(waypoint.elevation);
+          const pinSize = Math.min(24, markerShape.size);
+          return (
+            <G key={waypoint.distance + ":" + waypoint.name}>
+              <Circle cx={x} cy={y} r={chart.dotRadius} fill={dots.chart} />
+              <G x={x - pinSize / 2} y={y - pinSize} scale={pinSize / 24}>
+                <Path d={markerBodyPath} fill={marker.outer} />
+                <Path d={markerCenterPath} fill={marker.inner} />
+              </G>
+              {waypoint.name && !isCloseCheck(waypoint, markers[index + 1], labelSpacing) && (
+                <SvgText x={Math.min(right, x + 6)} y={Math.max(top, y - pinSize)}
+                  textAnchor={x > right - 90 ? "end" : "start"}
+                  fill={profileAccentColor ?? colors.accent} fontSize={markerShape.text.fontSize}>{waypoint.name}</SvgText>
+              )}
+            </G>
+          );
+        })}
+      </Svg>
+    );
+    return { plot, elevationAxis };
+  }, [theme, prepared, route.surface, route.routes, width, height, bottomInset, profileAccentColor]);
+  if (!graphics) return null;
 
   function selectAtFraction(fraction: number, interaction: "tap" | "preview") {
     const index = getNearestSampleIndex(points, fraction * distance);
@@ -183,90 +279,16 @@ export function ElevationChart({
     accessibilityActions: [{ name: "increment" }, { name: "decrement" }],
     onAccessibilityAction: adjustSelection,
   };
-  const labelSpacing = scrollable ? SCROLL_LABEL_SPACING * distance / plotWidth : undefined;
-
-  const elevationAxis = (
-    <>
-      <Line x1={axisWidth - 0.5} x2={axisWidth - 0.5} y1={top} y2={axisY} stroke={chart.axisStroke} />
-      {heightTicks.map((value) => (
-        <SvgText key={value} x={axisWidth - 4} y={yAt(value) + 4} textAnchor="end"
-          fill={chart.axisStroke} fontSize={chart.yTickFontSize}>{value + " m"}</SvgText>
-      ))}
-    </>
-  );
-
   const content = (
     <View style={{ width: contentWidth, height }}>
-      <Svg width={contentWidth} height={height} pointerEvents="none">
-        <Defs>
-          {Object.entries(SURFACE_TEXTURES).map(([type, texture]) => (
-            <Pattern key={type} id={"surface-" + type} patternUnits="userSpaceOnUse"
-              width={texture.size.width} height={SURFACE_STRIP_HEIGHT} y={surfaceStripY}>
-              <Image href={{ uri: texture.file }} width={texture.size.width}
-                height={texture.size.height} y={SURFACE_STRIP_HEIGHT - texture.size.height} />
-            </Pattern>
-          ))}
-        </Defs>
-        {!scrollable && elevationAxis}
-        {heightTicks.map((value) => (
-          <Line key={value} x1={scrollable ? 0 : left} x2={right} y1={yAt(value)} y2={yAt(value)}
-            stroke={chart.gridStroke} strokeDasharray={chart.gridDasharray} />
-        ))}
-        {ticks.map((value) => (
-          <G key={value}>
-            <Line x1={xAt(value)} x2={xAt(value)} y1={top} y2={plotBottom}
-              stroke={chart.gridStroke} strokeDasharray={chart.gridDasharray} />
-            <SvgText x={xAt(value)} y={axisY + 14} textAnchor={scrollable && value === 0 ? "start" : "middle"}
-              fill={chart.axisStroke} fontSize={chart.xTickFontSize}>{Number((value / 1000).toFixed(1)) + " km"}</SvgText>
-          </G>
-        ))}
-        <Line x1={scrollable ? 0 : left} x2={right} y1={axisY} y2={axisY} stroke={chart.axisStroke} />
-        {route.surface?.map((surface) => {
-          const [start, end] = clampSegment(surface.segment, distance);
-          return end > start && (
-            <Rect key={surface.type + ":" + start + ":" + end} x={xAt(start)} y={surfaceStripY}
-              width={xAt(end) - xAt(start)} height={SURFACE_STRIP_HEIGHT} fill={"url(#surface-" + surface.type + ")"} />
-          );
-        })}
-        {route.routes?.map((segment) => {
-          const [start, end] = clampSegment(segment.segment, distance);
-          return end > start && (
-            <G key={segment.id + ":" + start + ":" + end}>
-              <Rect x={xAt(start)} y={routeStripY} width={xAt(end) - xAt(start)} height={ROUTE_STRIP_HEIGHT} fill={segment.color} />
-              <SvgText x={xAt((start + end) / 2)} y={routeStripY + 11} textAnchor="middle"
-                fill="#000" fontSize={10} fontWeight="600">{segment.id}</SvgText>
-            </G>
-          );
-        })}
-        <Path d={path} fill="none" stroke={colors.primary} strokeWidth={chart.lineStrokeWidth} />
-        {markers.map((waypoint, index) => {
-          const x = xAt(waypoint.distance);
-          const y = yAt(waypoint.elevation);
-          const pinSize = Math.min(24, markerShape.size);
-          return (
-            <G key={waypoint.distance + ":" + waypoint.name}>
-              <Circle cx={x} cy={y} r={chart.dotRadius} fill={dots.chart} />
-              <G x={x - pinSize / 2} y={y - pinSize} scale={pinSize / 24}>
-                <Path d={markerBodyPath} fill={marker.outer} />
-                <Path d={markerCenterPath} fill={marker.inner} />
-              </G>
-              {waypoint.name && !isCloseCheck(waypoint, markers[index + 1], labelSpacing) && (
-                <SvgText x={Math.min(right, x + 6)} y={Math.max(top, y - pinSize)}
-                  textAnchor={x > right - 90 ? "end" : "start"}
-                  fill={profileAccentColor ?? colors.accent} fontSize={markerShape.text.fontSize}>{waypoint.name}</SvgText>
-              )}
-            </G>
-          );
-        })}
-        {cursorPoint && (
-          <G>
-            <Line x1={cursorX} x2={cursorX} y1={top} y2={plotBottom}
-              stroke={chart.cursorStroke} strokeWidth={chart.cursorStrokeWidth} />
-            <Circle cx={cursorX} cy={yAt(cursorPoint.elevation)}
-              r={chart.activeDotRadius} fill={dots.chartActive} />
-          </G>
-        )}
-      </Svg>
+      {graphics.plot}
+      {/* Keep the animated cursor from invalidating the textured chart on each frame. */}
+      {cursorPoint && (
+        <Svg width={contentWidth} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
+          <ProfileCursor playback={playback} points={points} point={cursorPoint}
+            xAt={xAt} yAt={yAt} top={top} bottom={plotBottom} />
+        </Svg>
+      )}
       {scrollable ? (
         <Pressable {...selectionProps} onPressIn={beginPress} onPressMove={trackPress} onPress={selectOnPress} />
       ) : (
@@ -280,7 +302,7 @@ export function ElevationChart({
   const chartContent = scrollable ? (
     <View style={[styles.chartRow, { height }]}>
       <Svg width={axisWidth} height={height} pointerEvents="none">
-        {elevationAxis}
+        {graphics.elevationAxis}
       </Svg>
       <ScrollView ref={scrollView} horizontal bounces={false} overScrollMode="never" indicatorStyle="white"
         contentInsetAdjustmentBehavior="never"
@@ -304,6 +326,27 @@ export function ElevationChart({
         </View>
       )}
     </View>
+  );
+}
+
+function ProfileCursor({ playback, points, point, xAt, yAt, top, bottom }: {
+  playback: RoutePlayback;
+  points: readonly ElevationPoint[];
+  point: ElevationPoint;
+  xAt: (distance: number) => number;
+  yAt: (elevation: number) => number;
+  top: number;
+  bottom: number;
+}) {
+  const { dots, chart } = useTheme();
+  const { distance, elevation } = useProfileCursor(playback, points, point);
+  const x = xAt(distance);
+  return (
+    <G>
+      <Line x1={x} x2={x} y1={top} y2={bottom} stroke={chart.cursorStroke} strokeWidth={chart.cursorStrokeWidth} />
+      <Circle cx={x} cy={yAt(elevation)}
+        r={chart.activeDotRadius} fill={dots.chartActive} />
+    </G>
   );
 }
 

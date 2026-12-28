@@ -227,9 +227,25 @@ A nonempty `offlineRegions` list limits the picker to saved styles and the camer
 
 On web and native, use the chevron beside the profile fullscreen button to collapse the chart to its header or restore it. Fullscreen stays available when the chart is collapsed. Closing fullscreen restores the previous view.
 
+### Route playback
+
+Press **Play** in the profile header to fly along the route. Starting or resuming playback zooms in to level 15 (Mapbox 14) unless you’re already closer. Offline map limits still apply. The camera turns toward the route ahead on maps that support rotation. **Pause** keeps the current position. Press **Play** at the finish to start over.
+
+**Previous** and **Next** fly to the preceding or following waypoint, including the start and finish. Playback resumes when the camera arrives and stops at the finish. Reduce Motion skips the flight.
+
+The speed button cycles through **1×**, **1.5×** and **2×**. You can change speed while playing. At 1×, the preview covers 500 meters per second, or one kilometer every two seconds. At 1.5× it covers 750 meters per second and at 2× it covers one kilometer per second. These times exclude the initial flight and waypoint transitions.
+
 ## Route data and theming
 
 All entry points accept the same RouteConfig. Supply a GeoJSON FeatureCollection with a route LineString and optional Point waypoints. Coordinates use longitude, then latitude. Point properties can include name, first, and last. The elevation chart reads elevationProfile.points from the LineString’s properties. Each sample has lat, lng, distance in meters along the route, and elevation in meters. Surface and named route segments use distances in meters. Supported languages are en, sk, and de.
+
+To open a route at an intersection, pass the matching elevation sample’s `distance` in meters as `route.profileDistance`. Use the exact value, including `0` for a sample at the start. This distinguishes repeat visits to the same coordinates on a loop.
+
+```tsx
+<RouteMap apiKey={mapsJavaScriptKey} route={{ ...route, profileDistance: sample.distance }} />
+```
+
+The map centers on the sample and selects it in the profile on opening or when the distance changes. You can then pan or select another point. Clear the value and set it again to revisit the same sample. A match takes precedence over Mapbox `fitRoute` and the initial native location. Without an exact match, the normal opening behavior applies.
 
 Pass a PartialTheme to customize colors, marker styles, line styles, and typography. The package exports the default theme as a starting point.
 

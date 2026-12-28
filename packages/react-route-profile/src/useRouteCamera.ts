@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { distanceBetweenCoordinates, type createProfilePath, type RouteCoordinate, type RoutePosition } from "./profilePath";
 
-const CAMERA_STEP_MS = 120;
+export const CAMERA_STEP_MS = 120;
 const CAMERA_LATERAL_TOLERANCE_METERS = 50;
 const PREVIEW_TOLERANCE = 0.03;
 const MIN_PAN_METERS = CAMERA_LATERAL_TOLERANCE_METERS * PREVIEW_TOLERANCE;

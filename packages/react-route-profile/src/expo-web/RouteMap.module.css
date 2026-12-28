@@ -208,11 +208,21 @@
 
 .rrpToolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   min-height: 44px;
-  gap: 8px;
+  gap: 0;
   padding-left: 6px;
+}
+
+.rrpToolbar > :first-child {
+  margin-right: auto;
+}
+
+.rrpProfileDetails:not(:empty) {
+  order: 1;
+  flex: 0 0 100%;
 }
 
 .rrpProfileDetails {
@@ -326,7 +336,7 @@
     left: 10px;
     right: 10px;
     --rrp-profile-bottom-gap: 10px;
-    height: 220px;
+    height: 250px;
   }
 }
 
@@ -336,7 +346,7 @@
     right: 10px;
     --rrp-profile-bottom-gap: 10px;
     width: auto;
-    height: 220px;
+    height: 250px;
   }
 }
 

@@ -93,7 +93,7 @@ describe("route and elevation data", () => {
     expect(prepared.maxDistance).toBe(4000);
     expect(prepared.elevationRange).toEqual([395, 820]);
     expect(prepareRoute({ features: features.slice(1) }).markers).toEqual([]);
-    expect(prepareRoute({})).toEqual({ lines: [], waypoints: [], points: [], markers: [], maxDistance: 0, elevationRange: [0, 0] });
+    expect(prepareRoute({})).toEqual({ lines: [], coordinates: [], path: undefined, waypoints: [], points: [], markers: [], maxDistance: 0, elevationRange: [0, 0] });
   });
 
   test("formats profile details using the selected sample for every field", () => {

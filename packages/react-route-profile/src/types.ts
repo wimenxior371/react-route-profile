@@ -2,6 +2,8 @@ export interface RouteConfig {
   id: string;
   name: string;
   center: { lat: number; lng: number };
+  /** Center the map and select the sample at this exact distance in meters along the route. */
+  profileDistance?: number;
   zoomHorizontal?: number;
   zoomVertical?: number;
   geoJson: object;

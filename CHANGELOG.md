@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.8
+
+- Added route flyovers with automatic heading, waypoint flights and 1×, 1.5× and 2× playback speeds. At 1×, the preview covers 500 meters per second. The map and profile follow the same point as the chart scrolls. Playback zooms in to at least level 15 (Mapbox 14) where available.
+- Added `RouteConfig.profileDistance` to center the map and select a specific elevation sample on web, Expo web and native.
+
 ## 1.0.7
 
 - Added `routeLineStyle` on web, Expo web and native. Google Maps defaults to solid blue and Mapbox defaults to surface textures. Both examples let you switch per provider.

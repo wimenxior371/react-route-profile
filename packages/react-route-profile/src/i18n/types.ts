@@ -25,6 +25,11 @@ export type Translations = {
     closeRoutePicker: string;
     userLocation: string;
     centerOnLocation: string;
+    previousPoint: string;
+    playRoute: string;
+    pauseRoute: string;
+    nextPoint: string;
+    playbackSpeed: string;
     profileTitle: string;
     collapseProfile: string;
     restoreProfile: string;

@@ -8,6 +8,7 @@ let mapState = "success";
 const setCamera = mock();
 const setCenter = mock();
 const setZoom = mock();
+const moveCamera = mock();
 const addGeoJson = mock();
 const removeFeature = mock();
 const setMap = mock();
@@ -34,6 +35,11 @@ class MapStub {
     remove: removeFeature,
     addGeoJson,
   };
+  getCenter() { return { lat: () => 48, lng: () => 20 }; }
+  getHeading() { return 350; }
+  getZoom() { return 11; }
+  getRenderingType() { return "VECTOR"; }
+  moveCamera = moveCamera;
   setOptions = setCamera;
   setCenter = setCenter;
   setZoom = setZoom;
@@ -85,7 +91,7 @@ beforeEach(() => {
     matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
   });
   Object.assign(document, { fullscreenElement: null });
-  for (const fn of [setCamera, setCenter, setZoom, addGeoJson, removeFeature, setMap, setPosition, setIcon, removeListener, resizeMap]) fn.mockClear();
+  for (const fn of [moveCamera, setCamera, setCenter, setZoom, addGeoJson, removeFeature, setMap, setPosition, setIcon, removeListener, resizeMap]) fn.mockClear();
   view = mount();
 });
 
@@ -102,6 +108,124 @@ test("localizes loading, missing credentials, and failed map requests", async ()
   mapState = "failure";
   await view.render(<RouteMap route={route} apiKey="test" />);
   expect(view.container.textContent).toContain("Unable to load Google Maps API");
+});
+
+test("both web headers play, pause and visit the route waypoints in order", async () => {
+  const button = (title: string) => view.container.querySelector<HTMLButtonElement>('button[title="' + title + '"]')!;
+  const press = async (title: string) => act(async () => button(title).click());
+  for (const Map of [RouteMap, ExpoWebRouteMap]) {
+    await view.render(<Map route={route} apiKey="test" />);
+    expect(button("Previous route point").disabled).toBe(true);
+    await press("Play route");
+    expect(setPosition).toHaveBeenLastCalledWith({ lat: 48, lng: 20 });
+    expect(moveCamera.mock.calls.at(-1)?.[0].zoom).toBe(15);
+    for (const speed of ["1.5×", "2×", "1×"]) {
+      await press("Playback speed");
+      expect(button("Playback speed").textContent).toBe(speed);
+    }
+    await press("Pause route");
+    await press("Next route point");
+    expect(moveCamera).toHaveBeenLastCalledWith(expect.objectContaining({ center: { lat: 49, lng: 21 } }));
+    expect(setPosition).toHaveBeenLastCalledWith({ lat: 49, lng: 21 });
+    await press("Next route point");
+    expect(button("Next route point").disabled).toBe(true);
+    expect(moveCamera).toHaveBeenLastCalledWith(expect.objectContaining({ center: { lat: 50, lng: 22 } }));
+    await press("Previous route point");
+    expect(moveCamera).toHaveBeenLastCalledWith(expect.objectContaining({ center: { lat: 49, lng: 21 } }));
+    await press("Play route");
+    await view.render(<Map route={{ ...route, id: "other" }} apiKey="test" />);
+    expect(button("Play route")).toBeTruthy();
+    await view.render(null);
+  }
+});
+
+test("Google playback moves only the camera and restores the geographic marker on pause", async () => {
+  const press = (title: string) => act(async () => view.container.querySelector<HTMLButtonElement>('[title="' + title + '"]')!.click());
+  let tick: () => void;
+  let now = 0;
+  const clock = spyOn(performance, "now").mockImplementation(() => now);
+  const timer = spyOn(globalThis, "setInterval").mockImplementation(((callback: () => void) => {
+    tick = callback;
+    return 42;
+  }) as typeof setInterval);
+  try {
+    await view.render(<RouteMap route={route} apiKey="test" />);
+    await press("Play route");
+    setPosition.mockClear();
+    for (now of [120, 240, 360]) await act(async () => tick());
+    const target = moveCamera.mock.calls.at(-1)?.[0].center;
+    expect(target.lat).toBeGreaterThan(48);
+    expect(view.container.querySelector('[data-tracking="true"]')).toBeTruthy();
+    expect(setPosition).not.toHaveBeenCalled();
+    await press("Pause route");
+    expect(view.container.querySelector('[data-tracking]')).toBeNull();
+    expect(setPosition).toHaveBeenLastCalledWith(target);
+  } finally {
+    timer.mockRestore();
+    clock.mockRestore();
+  }
+});
+
+test("Google vector playback flies to the waypoint and turns across north on the short arc", async () => {
+  Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+  await view.render(<RouteMap route={route} apiKey="test" />);
+  const request = globalThis.requestAnimationFrame;
+  let frame: FrameRequestCallback;
+  const clock = spyOn(performance, "now").mockReturnValue(100);
+  globalThis.requestAnimationFrame = callback => { frame = callback; return 1; };
+  try {
+    await act(async () => view.container.querySelector<HTMLButtonElement>('[title="Next route point"]')!.click());
+    frame!(475);
+    const halfway = moveCamera.mock.calls.at(-1)?.[0];
+    expect(halfway.center).toEqual({ lat: 48.5, lng: 20.5 });
+    expect(halfway.heading).toBeGreaterThan(350);
+    frame!(850);
+    expect(moveCamera.mock.calls.at(-1)?.[0].center).toEqual({ lat: 49, lng: 21 });
+  } finally {
+    globalThis.requestAnimationFrame = request;
+    clock.mockRestore();
+  }
+});
+
+test("web maps focus exact profile distances and allow subsequent pointer selections", async () => {
+  for (const Map of [RouteMap, ExpoWebRouteMap]) {
+    const render = (profileDistance: number) =>
+      view.render(<Map route={{ ...route, profileDistance }} apiKey="test" />);
+    await render(1);
+    expect(setCamera).toHaveBeenCalledWith({ center: route.center, zoom: 14 });
+    expect(setPosition).not.toHaveBeenCalled();
+    await render(0);
+    expect(setCamera).toHaveBeenCalledWith({ center: { lat: 48, lng: 20 }, zoom: 14 });
+    expect(setPosition).toHaveBeenLastCalledWith({ lat: 48, lng: 20 });
+    await render(4000);
+    expect(setCenter).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
+    expect(setPosition).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
+    await act(async () => mouseMove({ latLng: { lat: () => 49, lng: () => 21 } }));
+    await render(4000);
+    expect(setPosition).toHaveBeenLastCalledWith({ lat: 49, lng: 21 });
+    await view.render(null);
+    setCamera.mockClear();
+    setPosition.mockClear();
+  }
+});
+
+test("the profile pivot distinguishes a loop finish from the start at the same coordinates", async () => {
+  const loop = { ...route, geoJson: { type: "FeatureCollection", features: [{
+    type: "Feature", geometry: { type: "LineString", coordinates: [[20, 48], [21, 49], [20, 48]] },
+    properties: { elevationProfile: { points: [points[0], points[1], { ...points[0], distance: 4000 }] } },
+  }] } };
+  await view.render(<RouteMap route={{ ...loop, profileDistance: 0 }} apiKey="test" />);
+  const pivot = () => Number(view.container.querySelector(".recharts-reference-line-line")?.getAttribute("x1"));
+  const start = pivot();
+  await view.render(<RouteMap route={{ ...loop, profileDistance: 4000 }} apiKey="test" />);
+  expect(pivot()).toBeGreaterThan(start);
+  await view.render(<RouteMap route={{ ...route, id: "other" }} apiKey="test" />);
+  expect(view.container.querySelector(".recharts-reference-line-line")).toBeNull();
+  expect(setMap).toHaveBeenLastCalledWith(null);
+  Object.assign(window, { innerWidth: 390, innerHeight: 820 });
+  await view.render(<ExpoWebRouteMap route={{ ...loop, profileDistance: 4000 }} apiKey="test" />);
+  expect(view.container.textContent).toContain("4 km");
+  expect(setPosition).toHaveBeenLastCalledWith({ lat: 48, lng: 20 });
 });
 
 test("loads a route, applies point styles, and tracks a map hover", async () => {
@@ -394,7 +518,7 @@ test("highlights the selected point and clears it through the hover provider", a
     hoverControls = useHover();
     return null;
   }
-  await view.render(<HoverProvider><Controls /><GoogleMapCanvas route={route} lines={prepareRoute(route.geoJson).lines} height={300} isHorizontal /></HoverProvider>);
+  await view.render(<HoverProvider routeId={route.id} prepared={prepareRoute(route.geoJson)}><Controls /><GoogleMapCanvas route={route} prepared={prepareRoute(route.geoJson)} height={300} isHorizontal /></HoverProvider>);
   await act(async () => hoverControls.setHover({ lat: 49, lng: 21, source: HoverStateChangeSource.Chart }));
   expect(setPosition).toHaveBeenLastCalledWith({ lat: 49, lng: 21 });
   await act(async () => hoverControls.clearHover());
@@ -502,11 +626,13 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
   const addImage = mock();
   const removeImage = mock();
   const centerline = {
-    id: "track-center", source: "route", type: "line", paint: { "line-color": "#fff", "line-width": 1 },
+    id: "track-center", source: "route", type: "line", layout: { "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 1 },
   };
   const trackColor = () => addLayer.mock.calls.filter(([layer]) => layer.id === "track").at(-1)?.[0].paint["line-color"];
   const addSource = mock();
   const jumpTo = mock();
+  const easeTo = mock();
+  const flyTo = mock();
   const options = mock();
   const fitBounds = mock();
   const setStyle = mock();
@@ -537,9 +663,12 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
       listeners.get("rotate")?.({});
     };
     getBearing() { return bearing; }
+    getZoom() { return 12; }
     removeLayer = removeLayer;
     remove = remove;
     jumpTo = jumpTo;
+    easeTo = easeTo;
+    flyTo = flyTo;
     getContainer() { return { clientWidth: 390, clientHeight: 700 }; }
     fitBounds = fitBounds;
     setCenter = setCenter;
@@ -588,7 +717,7 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
   expect(addLayer.mock.calls.map(([layer]) => layer.id)).toEqual(flatLayers);
   expect(addImage).toHaveBeenCalledWith("rrp-surface-asphalt", expect.anything());
   expect(addLayer).toHaveBeenCalledWith({
-    id: "track-asphalt-center", type: "line", source: "route-surfaces",
+    id: "track-asphalt-center", type: "line", source: "route-surfaces", layout: { "line-join": "round" },
     filter: ["==", ["get", "pattern"], "rrp-surface-asphalt"],
     paint: { "line-color": "#fff", "line-width": 1 },
   }, "location");
@@ -598,6 +727,10 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
 
   await view.render(<RouteMap route={{ ...route, id: "second", center: { lat: 48, lng: 20 } }} provider={provider} mapType={MapboxMapType.SatelliteStreets} />);
   expect(jumpTo).toHaveBeenLastCalledWith({ center: [20, 48], zoom: 13 });
+  await view.render(<RouteMap route={{ ...route, profileDistance: 4000 }}
+    provider={{ ...provider, fitRoute: true }} mapType={MapboxMapType.SatelliteStreets} />);
+  expect(fitBounds).not.toHaveBeenCalled();
+  expect(jumpTo).toHaveBeenLastCalledWith({ center: [22, 50], zoom: 13 });
   await view.render(<RouteMap route={route} provider={{ ...provider, fitRoute: true }} mapType={MapboxMapType.SatelliteStreets} />);
   expect(fitBounds).toHaveBeenCalledWith([20, 48, 22, 50], expect.objectContaining({ maxZoom: 13 }));
   expect(load).toHaveBeenCalledTimes(1);
@@ -623,7 +756,7 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
   ]);
   expect(addImage).toHaveBeenCalledWith("rrp-surface-natural", expect.anything());
   expect(addLayer).toHaveBeenCalledWith({
-    id: "track-surface", type: "line", source: "route-surfaces",
+    id: "track-surface", type: "line", source: "route-surfaces", layout: { "line-join": "round" },
     paint: { "line-pattern": ["get", "pattern"], "line-width": 6 },
   }, "location");
   expect(addLayer).toHaveBeenCalledWith(centerline);
@@ -743,9 +876,29 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
   expect(removeLayer).toHaveBeenCalledWith("track-center");
   expect(removeLayer).toHaveBeenCalledWith("track-surface");
   expect(compass()).toBeTruthy();
+  await rotate("Play route");
+  expect(jumpTo).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 14 }));
+  expect(view.container.querySelector('[aria-label="Automatic route heading"]')?.getAttribute("aria-pressed")).toBe("true");
+  await rotate("Next route point");
+  expect(jumpTo).toHaveBeenLastCalledWith(expect.objectContaining({ center: [21, 49], zoom: 14 }));
+  await rotate("Pause route");
+  Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
+  await rotate("Previous route point");
+  expect(easeTo).toHaveBeenLastCalledWith(expect.objectContaining({
+    center: [20, 48], bearing: expect.any(Number), duration: 750,
+  }));
+  await rotate("Next route point");
+  expect(easeTo).toHaveBeenLastCalledWith(expect.objectContaining({
+    center: [21, 49], bearing: expect.any(Number), duration: 750,
+  }));
   await view.render(<ExpoWebRouteMap route={route} provider={provider} mapType={MapboxMapType.Outdoors}
     theme={outdoorsTheme} userLocation={{ latitude: 48, longitude: 20 }} />);
   expect(trackColor()).toBe("#7c3aed");
+  expect(flyTo).not.toHaveBeenCalled();
+  await rotate("Previous route point");
+  expect(flyTo).toHaveBeenLastCalledWith(expect.objectContaining({
+    center: [20, 48], bearing: expect.any(Number), duration: 750,
+  }));
   const center = view.container.querySelector("button[aria-label*='location']");
   expect(center).toBeTruthy();
   await act(async () => center!.click());

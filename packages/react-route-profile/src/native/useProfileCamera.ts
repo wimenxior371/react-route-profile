@@ -33,26 +33,44 @@ export function useProfileCamera(
     };
   }, []);
 
-  const { moveTo, cancelPending } = useRouteCamera(map, path, reduceMotion, (view, coordinate, center) => {
+  const { moveTo, cancelPending: cancelScrub } = useRouteCamera(map, path, reduceMotion, (view, coordinate, center) => {
     if (center) view.setCamera({ center });
     marker.current?.setCoordinates(coordinate);
   }, setMarkerCoordinate);
+
+  // A newer selection or map gesture can supersede an asynchronous camera read.
+  const flight = useRef(0);
+  const cancelPending = useCallback(() => {
+    flight.current++;
+    cancelScrub();
+  }, [cancelScrub]);
 
   const showMarker = useCallback((coordinate: LatLng) => {
     cancelPending();
     setMarkerCoordinate(coordinate);
   }, [cancelPending]);
 
-  function flyTo(target: RoutePosition, heading?: number) {
-    if (reduceMotion.current) {
+  async function flyTo(target: RoutePosition, heading?: number, duration?: number, minZoom?: number) {
+    if (reduceMotion.current && minZoom == null) {
       moveTo(target);
       return;
     }
     // Stop any in-progress scrub and place the pivot at the destination immediately.
     showMarker(target.coordinate);
-    const center = target.coordinate;
-    map.current?.animateCamera(heading == null ? { center } : { center, heading }, { duration: 750 });
+    const view = map.current;
+    if (!view) return;
+    const camera = { center: target.coordinate, ...(heading != null && { heading }) };
+    if (minZoom != null) {
+      const id = flight.current;
+      const current = await view.getCamera().catch(() => undefined);
+      if (map.current !== view || flight.current !== id) return;
+      const zoom = Math.max(minZoom, current?.zoom ?? minZoom);
+      if (reduceMotion.current) view.setCamera({ ...camera, zoom });
+      else view.animateCamera({ ...camera, zoom }, { duration });
+    } else {
+      view.animateCamera(camera, { duration });
+    }
   }
 
-  return { markerCoordinate, moveTo, flyTo, showMarker, cancelPending };
+  return { markerCoordinate, moveTo, flyTo, showMarker, cancelPending, reduceMotion };
 }

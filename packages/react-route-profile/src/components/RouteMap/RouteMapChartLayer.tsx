@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PlaybackControls } from "./PlaybackControls";
 import { ProfileCollapseButton } from "./ProfileCollapseButton";
 import {
   MdFullscreen,
@@ -43,7 +44,10 @@ export const RouteMapChartLayer = ({
         .join(" ")}
     >
       <div className={styles.rrpToolbar}>
-        <div className={styles.rrpToolbarSide}>{collapsed && routeMap.profileTitle}</div>
+        <div className={styles.rrpToolbarSide}>
+          <PlaybackControls />
+          {collapsed && <span>{routeMap.profileTitle}</span>}
+        </div>
         {isScrollableChartExpanded ? (
           <div className={styles.rrpScrollHint} aria-hidden="true">
             <MdKeyboardDoubleArrowLeft className={styles.rrpScrollHintIcon} />

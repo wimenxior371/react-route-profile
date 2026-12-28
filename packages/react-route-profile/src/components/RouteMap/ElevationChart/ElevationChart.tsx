@@ -19,6 +19,7 @@ import { ElevationDot } from "./ElevationDot";
 import { ElevationTick } from "./ElevationTick";
 import { ElevationTooltip } from "./ElevationTooltip";
 import { MarkerShape } from "./MarkerShape";
+import { PlaybackCursor } from "./PlaybackCursor";
 import { RouteStrip } from "./RouteStrip";
 import { SURFACE_STRIP_HEIGHT, SurfaceStrip } from "./SurfaceStrip";
 import { useTriggerByXValue } from "./useTriggerByXValue";
@@ -35,7 +36,7 @@ interface ElevationChartProps {
 }
 
 export const ElevationChart = ({ route, prepared }: ElevationChartProps) => {
-  const { hover, setHover } = useHover();
+  const { hover, setHover, playback } = useHover();
   const theme = useTheme();
   const { points, markers, maxDistance, elevationRange } = prepared;
   const ticks = getTicksForDistance(maxDistance);
@@ -48,17 +49,21 @@ export const ElevationChart = ({ route, prepared }: ElevationChartProps) => {
     useTriggerByXValue(points);
 
   useEffect(() => {
-    if (
-      hover.source === HoverStateChangeSource.Chart ||
-      !hover.lat ||
-      !hover.lng
-    )
+    if (hover.frame || hover.source === HoverStateChangeSource.Chart) return;
+    // A loop can visit the same coordinates at several distances.
+    if (hover.distance !== undefined) {
+      triggerByXValue(hover.distance);
       return;
+    }
+    if (hover.lat == null || hover.lng == null) {
+      clearActiveIndex();
+      return;
+    }
     const nearestPoint = findNearestPoint(points, [hover.lat, hover.lng]);
     if (nearestPoint) {
       triggerByXValue(nearestPoint.distance);
     }
-  }, [hover, points, triggerByXValue]);
+  }, [hover, points, triggerByXValue, clearActiveIndex]);
 
   if (!points.length) {
     return null;
@@ -128,7 +133,7 @@ export const ElevationChart = ({ route, prepared }: ElevationChartProps) => {
         />
 
         <Tooltip
-          cursor={{
+          cursor={hover.frame ? false : {
             stroke: theme.chart.cursorStroke,
             strokeWidth: theme.chart.cursorStrokeWidth,
           }}
@@ -149,7 +154,7 @@ export const ElevationChart = ({ route, prepared }: ElevationChartProps) => {
           stroke={theme.colors.primary}
           strokeWidth={theme.chart.lineStrokeWidth}
           // @ts-ignore
-          dot={(props) => {
+          dot={hover.frame ? false : (props) => {
             const { cx, cy, index } = props;
             const isActive = index === activeIndex;
 
@@ -157,7 +162,7 @@ export const ElevationChart = ({ route, prepared }: ElevationChartProps) => {
               return <ElevationDot cx={cx} cy={cy} key={`dot-${cx}-${cy}`} />;
             }
           }}
-          activeDot={{
+          activeDot={hover.frame ? false : {
             r: theme.chart.activeDotRadius,
             fill: theme.dots.chartActive,
             strokeWidth: 0,
@@ -186,8 +191,9 @@ export const ElevationChart = ({ route, prepared }: ElevationChartProps) => {
             );
           })}
 
-        {/* Vertical line at active X (same as hover cursor) */}
-        {activePoint && (
+        {hover.frame ? (
+          <PlaybackCursor playback={playback} points={points} point={hover.frame.point} />
+        ) : activePoint && (
           <ReferenceLine
             x={activePoint.distance}
             opacity={theme.chart.referenceLineOpacity}
