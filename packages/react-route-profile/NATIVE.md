@@ -260,6 +260,8 @@ If your app already wraps its root in `SafeAreaProvider`, use that provider for 
 
 To focus on an intersection, set `route.profileDistance` to the matching elevation sample’s exact distance in meters. The map opens at that point and the profile shows its elevation. Changing the distance updates an open map. This takes priority over the initial location and later GPS fixes. **Center on my location** still works.
 
+To fly from a tapped intersection, pass `route={{ ...route, profileDistance: sample.distance, autoPlay: true }}`. Playback waits for the native map to be ready and uses the same zoom and automatic heading as **Play**. Omit `profileDistance` to play from the beginning. An unmatched distance or the finish stays paused. To replay the same point, change `autoPlay` to `false` and back to `true`.
+
 Pass `userLocation={{ latitude, longitude }}` to show the user marker and **Center on my location**. When a route opens with a location available, its first camera position is the nearest point on the route, or the supplied location if the route has no line. Otherwise the map opens at the configured route center. A later first fix selects the nearest route point without moving the camera. When the active route point is within 10 meters of the user, one green marker represents both. The center button moves the camera to the latest supplied location and resets selection to the closest route point. It is available on the map and in the expanded profile. The host app provides location updates and manages permissions. Pass `null` or omit the prop when the position is unavailable.
 
 ### Multiple routes

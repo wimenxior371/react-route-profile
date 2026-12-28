@@ -8,10 +8,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRoutePlayback, type PlaybackFrame, type RoutePlayback } from "../../useRoutePlayback";
+import { useAutoPlay, useRoutePlayback, type PlaybackFrame, type RoutePlayback } from "../../useRoutePlayback";
 import type { PreparedRoute } from "../../prepareRoute";
 import type { RouteConfig } from "../../types";
-import { findNearestPoint, getProfileSample } from "./ElevationChart/utils";
+import { findNearestPoint, getOpeningSample } from "./ElevationChart/utils";
 
 export enum HoverStateChangeSource {
   Chart = "chart",
@@ -75,10 +75,10 @@ export const useHover = () => {
   return ctx;
 };
 
-export function useProfileCenter(route: RouteConfig, prepared: PreparedRoute) {
-  const { setHover, clearHover } = useHover();
+export function useProfileCenter(route: RouteConfig, prepared: PreparedRoute, ready = true) {
+  const { setHover, clearHover, playback } = useHover();
   const previousRoute = useRef(route.id);
-  const { lat, lng, distance } = getProfileSample(prepared.points, route.profileDistance) ?? {};
+  const { lat, lng, distance } = getOpeningSample(prepared.points, route) ?? {};
   useEffect(() => {
     if (distance !== undefined) {
       setHover({ lat, lng, distance, source: HoverStateChangeSource.Map });
@@ -87,6 +87,8 @@ export function useProfileCenter(route: RouteConfig, prepared: PreparedRoute) {
     }
     previousRoute.current = route.id;
   }, [route.id, distance, lat, lng, setHover, clearHover]);
+
+  useAutoPlay(route, distance, ready, playback);
 
   return useMemo(() => lat === undefined || lng === undefined ? undefined : { lat, lng },
     [route.id, distance, lat, lng]);

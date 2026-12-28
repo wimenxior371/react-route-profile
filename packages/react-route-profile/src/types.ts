@@ -4,6 +4,8 @@ export interface RouteConfig {
   center: { lat: number; lng: number };
   /** Center the map and select the sample at this exact distance in meters along the route. */
   profileDistance?: number;
+  /** Start playback once the map is ready, from profileDistance or the first sample. */
+  autoPlay?: boolean;
   zoomHorizontal?: number;
   zoomVertical?: number;
   geoJson: object;

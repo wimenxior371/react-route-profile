@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import type { ElevationPoint } from "./components/RouteMap/ElevationChart/types";
 import { getNearestSampleIndex } from "./components/RouteMap/ElevationChart/utils";
 import type { Translations } from "./i18n/types";
+import type { RouteConfig } from "./types";
 import type { PreparedRoute } from "./prepareRoute";
 import { deltaLongitude, type RoutePosition } from "./profilePath";
 import { CAMERA_STEP_MS } from "./useRouteCamera";
@@ -48,7 +49,8 @@ export function useRoutePlayback(
     pending.current = undefined;
     setPlaying(false);
   }, []);
-  useEffect(() => {
+  // Reset before a child map's opening effect can start the new route.
+  useLayoutEffect(() => {
     pending.current = undefined;
     setPlaying(false);
   }, [routeId, start, end]);
@@ -131,17 +133,20 @@ export function useRoutePlayback(
     return () => cancelAnimationFrame(id);
   }, [playing, speed, start, end, routeId, reduced]);
 
+  const playFrom = useCallback((distance: number) => {
+    if (end <= start || distance >= end) return;
+    seekRef.current(distance, 0, true);
+    setPlaying(true);
+  }, [start, end]);
+
   function toggle() {
     if (playing) return pause();
-    if (end <= start) return;
-    const distance = startAtBeginning || current >= end ? start : current;
-    seek(distance, 0, true);
-    setPlaying(true);
+    playFrom(startAtBeginning || current >= end ? start : current);
   }
 
   return {
     available: end > start,
-    playing, speed, pause, toggle, subscribe, getDistance,
+    playing, speed, pause, playFrom, toggle, subscribe, getDistance,
     cycleSpeed: () => setSpeed(value => value >= 2 ? 1 : value + 0.5),
     previous: current > start ? () => step(-1) : undefined,
     next: current < end ? () => step(1) : undefined,
@@ -149,6 +154,27 @@ export function useRoutePlayback(
 }
 
 export type RoutePlayback = ReturnType<typeof useRoutePlayback>;
+
+// A request is consumed once. Style reloads and repeated ready events must
+// never restart a paused preview or override a later user selection.
+export function useAutoPlay(
+  { id, autoPlay = false }: RouteConfig, distance: number | undefined, ready: boolean,
+  { playFrom, pause }: RoutePlayback,
+) {
+  const pending = useRef(false);
+  const enabled = useRef(false);
+  useEffect(() => {
+    if (enabled.current && (!autoPlay || distance === undefined)) pause();
+    enabled.current = autoPlay;
+    pending.current = autoPlay && distance !== undefined;
+  }, [id, autoPlay, distance, pause]);
+
+  useEffect(() => {
+    if (!ready || !pending.current || distance === undefined) return;
+    pending.current = false;
+    playFrom(distance);
+  }, [id, autoPlay, distance, ready, playFrom]);
+}
 
 export function useProfileCursor(playback: RoutePlayback, points: readonly ElevationPoint[], point: ElevationPoint) {
   const distance = useSyncExternalStore(playback.subscribe, playback.getDistance, playback.getDistance) ?? point.distance;

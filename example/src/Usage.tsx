@@ -128,7 +128,7 @@ const hidden = mapboxMapTypes.map(({ id }) => id).filter(id => !visible.includes
         <code className={styles.inlineCode}>RouteConfig</code> with{" "}
         <code
           className={styles.inlineCode}
-        >{`{ id, name, center, zoomHorizontal?, zoomVertical?, geoJson, surface?, routes? }`}</code>
+        >{`{ id, name, center, profileDistance?, autoPlay?, zoomHorizontal?, zoomVertical?, geoJson, surface?, routes? }`}</code>
         .
       </div>
       <pre className={styles.codeBlock}>
@@ -543,6 +543,16 @@ const SharedApi = () => (
             <td>center</td>
             <td>{`{ lat: number; lng: number }`}</td>
             <td>Map center.</td>
+          </tr>
+          <tr>
+            <td>profileDistance?</td>
+            <td>number</td>
+            <td>Center the map and profile on an exact elevation sample distance in meters.</td>
+          </tr>
+          <tr>
+            <td>autoPlay?</td>
+            <td>boolean</td>
+            <td>Start a flyover from profileDistance or the first sample when the map is ready. Defaults to false.</td>
           </tr>
           <tr>
             <td>zoomHorizontal?</td>

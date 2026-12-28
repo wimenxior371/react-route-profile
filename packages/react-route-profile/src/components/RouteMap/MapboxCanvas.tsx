@@ -58,7 +58,7 @@ export function MapboxCanvas({ provider, styleURL, terrain, textured, hideContro
   const lastFlight = useRef<typeof frame>(undefined);
   useEffect(() => { if (terrain && frame?.jump) setAutomatic(true); }, [terrain, frame]);
   const token = publicToken(provider.accessToken);
-  const profileCenter = useProfileCenter(route, prepared);
+  const profileCenter = useProfileCenter(route, prepared, !!ready);
   const { lat, lng } = profileCenter ?? route.center ?? DEFAULT_CENTER;
   const zoom = mapboxZoom(isHorizontal ? route.zoomHorizontal ?? DEFAULT_ZOOM_HORIZONTAL
     : route.zoomVertical ?? DEFAULT_ZOOM_VERTICAL);

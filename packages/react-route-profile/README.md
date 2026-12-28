@@ -247,6 +247,14 @@ To open a route at an intersection, pass the matching elevation sample’s `dist
 
 The map centers on the sample and selects it in the profile on opening or when the distance changes. You can then pan or select another point. Clear the value and set it again to revisit the same sample. A match takes precedence over Mapbox `fitRoute` and the initial native location. Without an exact match, the normal opening behavior applies.
 
+To start a flyover at the selected sample, set `autoPlay` on the route.
+
+```tsx
+<RouteMap apiKey={mapsJavaScriptKey} route={{ ...route, profileDistance: sample.distance, autoPlay: true }} />
+```
+
+Playback starts once the map is ready. Omit `profileDistance` to start at the beginning. A distance without an exact match leaves playback paused. Selecting the finish keeps the pivot there. Changing the route or the selected distance starts a new preview. Rerendering the same selection preserves a manual pause. Set `autoPlay` to `false` to pause, then back to `true` to replay the selection.
+
 Pass a PartialTheme to customize colors, marker styles, line styles, and typography. The package exports the default theme as a starting point.
 
 The solid line defaults to blue. The textured outline defaults to the profile header’s dark navy. Set `theme.colors.primaryMuted` to customize either color across providers. Set `theme.map.outdoorsRouteColor` to override it specifically on Mapbox Outdoors and 3D Outdoors.

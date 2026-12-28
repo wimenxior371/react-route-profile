@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.9
+
+- Added `RouteConfig.autoPlay` on native, web and Expo web. Start a flyover at `profileDistance` or at the beginning of the route once the map is ready.
+
 ## 1.0.8
 
 - Added route flyovers with automatic heading, waypoint flights and 1×, 1.5× and 2× playback speeds. At 1×, the preview covers 500 meters per second. The map and profile follow the same point as the chart scrolls. Playback zooms in to at least level 15 (Mapbox 14) where available.

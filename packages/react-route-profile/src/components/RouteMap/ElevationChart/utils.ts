@@ -125,6 +125,11 @@ export const isCloseCheck = (
   );
 };
 
+export function getOpeningSample(points: readonly ElevationPoint[], route: RouteConfig) {
+  if (route.profileDistance === undefined && route.autoPlay) return points[0];
+  return getProfileSample(points, route.profileDistance);
+}
+
 export function getProfileSample(points: readonly ElevationPoint[], distance?: number) {
   if (distance === undefined) return;
   const index = getNearestSampleIndex(points, distance);

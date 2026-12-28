@@ -383,6 +383,44 @@ test("playback follows the route clock, pauses, changes speed, jumps and stops a
   }
 });
 
+test("autoPlay waits for Google Maps, takes priority over GPS and respects a manual pause", async () => {
+  const ready = mock();
+  const render = (profileDistance?: number, autoPlay = true) => view.render(
+    <RouteMap route={{ ...route, profileDistance, autoPlay }} defaultFullscreen={false}
+      onMapReady={ready} userLocation={{ latitude: 50, longitude: 22 }} />
+  );
+  const pause = () => view.container.querySelector<HTMLButtonElement>('[aria-label="Pause route"]');
+  await render(2200);
+  expect(mountedCamera.center).toEqual({ latitude: 49, longitude: 21 });
+  expect(pause()).toBeNull();
+  await act(async () => camera.onMapReady!());
+  expect(ready).toHaveBeenCalledTimes(1);
+  expect(pause()).toBeTruthy();
+  expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({
+    center: { latitude: 49, longitude: 21 }, zoom: 16,
+  }));
+  await act(async () => pause()!.click());
+  await render(2200);
+  await act(async () => camera.onMapReady!());
+  expect(pause()).toBeNull();
+  await render(0);
+  expect(pause()).toBeTruthy();
+  expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({ center: { latitude: 48, longitude: 20 } }));
+  await render(2200);
+  expect(pause()).toBeTruthy();
+  expect(view.container.textContent).toContain("Elevation: 800 m");
+  await render(4000);
+  expect(pause()).toBeNull();
+  expect(view.container.textContent).toContain("Elevation: 650 m");
+  await render(1);
+  expect(pause()).toBeNull();
+  await render();
+  expect(pause()).toBeTruthy();
+  expect(view.container.textContent).toContain("Elevation: 415 m");
+  await render(undefined, false);
+  expect(pause()).toBeNull();
+});
+
 test("profileDistance opens at zero ahead of GPS and refocuses a mounted map on demand", async () => {
   const render = (profileDistance?: number) => view.render(
     <RouteMap route={{ ...route, profileDistance }} defaultFullscreen={false}
@@ -1639,7 +1677,7 @@ test("native taps fly once on release, while drags and surface labels do not lau
   expect(animateCamera).toHaveBeenCalledTimes(3);
 });
 
-function pivotFlightFixture() {
+function pivotFlightFixture(autoPlay = false) {
   reduceMotion = false;
   const drawCursor = mock((_coordinate: number[]) => {});
   const drawTerrain = mock(() => null);
@@ -1648,7 +1686,7 @@ function pivotFlightFixture() {
     geometry: { type: "LineString", coordinates: pathPoints.map(p => [p.lng, p.lat]) },
     properties: { elevationProfile: { points: pathPoints } },
   }] } };
-  let mapbox: { onCameraChanged: (event: object) => void; onMapIdle: () => void };
+  let mapbox: { onCameraChanged: (event: object) => void; onMapIdle: () => void; onDidFinishLoadingMap: () => void };
   const sdk = {
     setAccessToken: mock(async () => null),
     MapView({ children, ...handlers }: NativeProps & typeof mapbox) {
@@ -1672,16 +1710,48 @@ function pivotFlightFixture() {
     render: (type = MapboxMapType.Outdoors3D, samples = pathPoints) => {
       const feature = bend.geoJson.features[0];
       const geoJson = { features: [{ ...feature, properties: { elevationProfile: { points: samples } } }] };
-      return view.render(<RouteMap route={{ ...bend, geoJson }} provider={provider} mapType={type} />);
+      return view.render(<RouteMap route={{ ...bend, geoJson, autoPlay, profileDistance: autoPlay ? 2200 : undefined }} provider={provider} mapType={type} />);
     },
     pathPoints,
     change: (heading: number, zoom = 12, center = [20.04, 48.001], isGestureActive = false) =>
       act(async () => mapbox.onCameraChanged({
         properties: { center, zoom, heading, pitch: 42 }, gestures: { isGestureActive },
       })),
+    ready: () => act(async () => mapbox.onDidFinishLoadingMap()),
     idle: () => act(async () => mapbox.onMapIdle()),
   };
 }
+
+test("Mapbox autoPlay flies from the requested waypoint after the native map is ready", async () => {
+  const { render, ready } = pivotFlightFixture(true);
+  await render();
+  expect(view.container.querySelector('[aria-label="Pause route"]')).toBeNull();
+  let now = 0;
+  let tick: FrameRequestCallback;
+  const clock = spyOn(performance, "now").mockImplementation(() => now);
+  const timer = spyOn(globalThis, "requestAnimationFrame").mockImplementation(callback => {
+    tick = callback;
+    return 42;
+  });
+  try {
+    await ready();
+    expect(view.container.querySelector('[aria-label="Pause route"]')).toBeTruthy();
+    expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({
+      centerCoordinate: [20.04, 48], animationMode: "easeTo", levelFlight: true,
+      heading: expect.any(Number), zoomLevel: 14,
+    }));
+    now = 950;
+    await act(async () => tick(now));
+    expect(view.container.querySelector('[data-testid="playback-pivot"]')).toBeTruthy();
+    expect(setCamera.mock.calls.at(-1)?.[0].centerCoordinate[1]).toBeGreaterThan(48);
+    await act(async () => view.container.querySelector<HTMLButtonElement>('[aria-label="Pause route"]')!.click());
+    await ready();
+    expect(view.container.querySelector('[aria-label="Pause route"]')).toBeNull();
+  } finally {
+    timer.mockRestore();
+    clock.mockRestore();
+  }
+});
 
 test("Play and both waypoint buttons fly with automatic heading before the clock continues", async () => {
   const { render, drawCursor, drawTerrain } = pivotFlightFixture();

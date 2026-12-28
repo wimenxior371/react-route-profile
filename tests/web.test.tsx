@@ -187,6 +187,33 @@ test("Google vector playback flies to the waypoint and turns across north on the
   }
 });
 
+test("web and Expo web autoPlay from a sample once, including on route changes", async () => {
+  const pause = () => view.container.querySelector<HTMLButtonElement>('[title="Pause route"]');
+  for (const Map of [RouteMap, ExpoWebRouteMap]) {
+    const render = (profileDistance?: number, id = route.id, autoPlay = true) =>
+      view.render(<Map route={{ ...route, id, profileDistance, autoPlay }} apiKey="test" />);
+    await render(2200);
+    expect(pause()).toBeTruthy();
+    expect(moveCamera).toHaveBeenLastCalledWith(expect.objectContaining({ center: { lat: 49, lng: 21 }, zoom: 15 }));
+    await act(async () => pause()!.click());
+    await render(2200);
+    expect(pause()).toBeNull();
+    await render(2200, "another");
+    expect(pause()).toBeTruthy();
+    await render(4000, "another");
+    expect(pause()).toBeNull();
+    expect(setPosition).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
+    await render(1);
+    expect(pause()).toBeNull();
+    await render(0, route.id, false);
+    expect(pause()).toBeNull();
+    await render(0);
+    expect(pause()).toBeTruthy();
+    expect(moveCamera).toHaveBeenLastCalledWith(expect.objectContaining({ center: { lat: 48, lng: 20 } }));
+    await view.render(null);
+  }
+});
+
 test("web maps focus exact profile distances and allow subsequent pointer selections", async () => {
   for (const Map of [RouteMap, ExpoWebRouteMap]) {
     const render = (profileDistance: number) =>
@@ -903,6 +930,18 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
   expect(center).toBeTruthy();
   await act(async () => center!.click());
   expect(setCenter).toHaveBeenCalledWith([20, 48]);
+
+  await view.render(null);
+  Object.assign(window, { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) });
+  const preview = { ...route, profileDistance: 2200, autoPlay: true };
+  await view.render(<RouteMap route={preview} provider={provider} />);
+  expect(view.container.querySelector('[aria-label="Pause route"]')).toBeNull();
+  await act(async () => listeners.get("style.load")!({}));
+  expect(jumpTo).toHaveBeenLastCalledWith(expect.objectContaining({ center: [21, 49], zoom: 14 }));
+  await rotate("Pause route");
+  await view.render(<RouteMap route={preview} provider={provider} mapType={MapboxMapType.SatelliteStreets} />);
+  await act(async () => listeners.get("style.load")!({}));
+  expect(view.container.querySelector('[aria-label="Pause route"]')).toBeNull();
 });
 
 test("handles a failed Mapbox SDK import", async () => {

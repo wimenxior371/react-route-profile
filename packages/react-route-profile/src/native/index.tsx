@@ -10,7 +10,7 @@ import MapView, {
 import Svg, { Circle, Path } from "react-native-svg";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { waypointPin } from "./waypointPin";
-import { findNearestPoint, getProfileSample } from "../components/RouteMap/ElevationChart/utils";
+import { findNearestPoint, getOpeningSample, getProfileSample } from "../components/RouteMap/ElevationChart/utils";
 import type { ElevationPoint } from "../components/RouteMap/ElevationChart/types";
 import { DEFAULT_CENTER, DEFAULT_ZOOM_HORIZONTAL, DEFAULT_ZOOM_VERTICAL } from "../constants";
 import { I18nProvider, useI18n, type RouteMapLang } from "../i18n";
@@ -26,7 +26,7 @@ import type { RouteConfig } from "../types";
 import { ElevationChart, type ChartSelection } from "./ElevationChart";
 import { ProfileDetails } from "./ProfileDetails";
 import { PlaybackControls } from "./PlaybackControls";
-import { useRoutePlayback, type PlaybackFrame, type RoutePlayback } from "../useRoutePlayback";
+import { useAutoPlay, useRoutePlayback, type PlaybackFrame, type RoutePlayback } from "../useRoutePlayback";
 import { distanceBetweenCoordinates } from "../profilePath";
 import { MapboxCanvas, type MapboxProvider } from "./MapboxCanvas";
 import { useProfileCamera, type MapHandle, type MarkerHandle } from "./useProfileCamera";
@@ -166,7 +166,7 @@ function RouteMapContent({
   const hideMapAccessibility = (isFullscreen && expanded) || Boolean(showPicker);
   const currentFocus = focus?.routeId === route.id ? focus : undefined;
   const selected = getProfileSample(points, currentFocus?.distance);
-  const requestedPoint = getProfileSample(points, route.profileDistance);
+  const requestedPoint = getOpeningSample(points, route);
   const requestedDistance = requestedPoint?.distance;
   const routeMarker = currentFocus && profileCamera.markerCoordinate;
   const playback = useRoutePlayback(route.id, prepared, currentFocus?.frame?.distance ?? selected?.distance, (frame, settled) => {
@@ -246,6 +246,13 @@ function RouteMapContent({
     setFocus({ routeId: route.id, distance: requestedDistance });
     profileCamera.showMarker(openingCenter);
   }, [route.id, requestedDistance, openingCenter, profileCamera.showMarker, pause]);
+
+  const [readyRoute, setReadyRoute] = useState<string>();
+  const handleMapReady = useCallback(() => {
+    setReadyRoute(route.id);
+    onMapReady?.();
+  }, [route.id, onMapReady]);
+  useAutoPlay(route, requestedDistance, readyRoute === route.id, playback);
 
   const focusOnLocation = useCallback((location: LatLng) => {
     locationHandledForRoute.current = route.id;
@@ -500,7 +507,7 @@ function RouteMapContent({
       provider={PROVIDER_GOOGLE}
       mapType={legacyType ? mapType : types.nativeType}
       initialCamera={initialCamera}
-      onMapReady={onMapReady}
+      onMapReady={handleMapReady}
       onTouchStart={onMapTouch}
       onPress={googlePress}
       toolbarEnabled={false}
@@ -525,7 +532,7 @@ function RouteMapContent({
         </Marker>
       )}
     </MapView>
-  ), [provider, route.id, googleMap, legacyType, mapType, types.nativeType, initialCamera, onMapReady,
+  ), [provider, route.id, googleMap, legacyType, mapType, types.nativeType, initialCamera, handleMapReady,
     onMapTouch, googlePress, isFullscreen, mapInsets, googleLayers, userLocation, mergedLocation,
     routeMap.userLocation, tracking, theme, routeMarker, googleMarker]);
 
@@ -535,7 +542,7 @@ function RouteMapContent({
       importantForAccessibility={hideMapAccessibility ? "no-hide-descendants" : "auto"}>
       {provider !== "google" ? (
         <MapboxCanvas textured={types.textured} fullscreen={isFullscreen} routeId={route.id} surface={route.surface} provider={provider} mapType={types.mapboxType} styleURL={types.styleURL} terrain={types.terrain} prepared={prepared} initialCamera={initialCamera}
-          mapRef={map} markerRef={movingMarker} headingRef={headingRef} onMapReady={onMapReady}
+          mapRef={map} markerRef={movingMarker} headingRef={headingRef} onMapReady={handleMapReady}
           autoHeading={autoHeading} onManualRotation={() => setAutomatic(false)}
           insets={isFullscreen ? undefined : mapInsets} onTouch={onMapTouch} onSelect={selectCoordinate}
           tracking={tracking}
