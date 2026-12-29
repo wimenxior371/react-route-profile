@@ -4,6 +4,8 @@ import { defineConfig } from "tsup";
 export default defineConfig({
   entry: {
     index: "src/index.ts",
+    "map-types": "src/mapPresets.ts",
+    "native-offline": "src/native/offline.ts",
     "expo-web": "src/expo-web/index.ts",
     native: "src/native/index.tsx",
     "native-import-error": "src/native-import-error.ts",
@@ -18,7 +20,7 @@ export default defineConfig({
   minify: true,
   treeshake: true,
   clean: true,
-  splitting: false,
+  splitting: true,
   external: ["react", "react-dom", "react-native", "react-native-maps", "react-native-safe-area-context", "react-native-svg"],
   loader: {
     ".css": "copy",

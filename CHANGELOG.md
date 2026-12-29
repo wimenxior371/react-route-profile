@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.11
+
+- Expo web keeps the map edge to edge, positions the profile and attribution above floating navigation, and shows location and route controls in both orientations. Short landscape screens use a smaller profile.
+- Expo web supports `renderMapTypePicker` for a custom dialog and `renderMapTypeControl` for a custom trigger. Mapbox on the web adds `MapboxMapType.RouteOnly` for a route without basemap tiles.
+- Web maps load the selected provider on demand. Added `react-route-profile/map-types` for presets and `react-route-profile/native/offline` for offline helpers without the map UI.
+
 ## 1.0.10
 
 - Added `RouteConfig.profileWaypoint` to start a flyover at the selected pin, even when two pins share an elevation sample. Playback waits for the camera to settle and shows the paused pivot before moving.

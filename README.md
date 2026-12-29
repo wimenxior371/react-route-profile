@@ -27,6 +27,8 @@ Mapbox opens in **3D Outdoors** on web and native. Choose **3D Satellite Streets
 
 On web, Expo web, iOS and Android, pass `showMapTypeControl` to show the layers picker. Hide individual presets with `excludedMapTypes` using the active provider’s enum. For example, use `excludedMapTypes={[MapboxMapType.Dark, MapboxMapType.Navigation]}` for Mapbox or `excludedMapTypes={[GoogleMapType.Hybrid]}` for Google Maps. See [Switching map styles](packages/react-route-profile/README.md#switching-map-styles) for a controlled picker and Google’s standard web control.
 
+The web examples load each map renderer when you select its provider. Choose **None (route only)** under Mapbox to view the route on a plain background. In [Expo web](packages/react-route-profile/README.md#expo-web), the center, route, layers and fullscreen controls stay available in portrait and landscape.
+
 ### Offline example
 
 Offline downloads are available for **Mapbox on iOS and Android**. Web and Expo web load maps online. The list of styles you download is independent of the styles you hide in the picker.
@@ -38,7 +40,8 @@ Open **Offline maps → Downloads** in the native example to save styles for Slo
 The [example download button](example-native/OfflineMap.tsx) uses the same function you can call from an async task in your iOS or Android app. With the example’s Mapbox provider, you can save the area before opening the map.
 
 ```ts
-import { downloadMapboxOfflineRegion, MapboxMapType } from "react-route-profile/native";
+import { MapboxMapType } from "react-route-profile/map-types";
+import { downloadMapboxOfflineRegion } from "react-route-profile/native/offline";
 
 const area = {
   bounds: { west: 20.2, south: 48.75, east: 20.69, north: 49.06 },

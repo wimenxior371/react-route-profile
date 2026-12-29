@@ -1,5 +1,5 @@
 import { terrain3D } from "../mapbox";
-import { mapboxMapTypes, mapboxStyleURL, MapboxMapType } from "../mapTypes";
+import { nativeMapboxMapTypes as mapboxMapTypes, mapboxStyleURL, MapboxMapType } from "../mapPresets";
 
 export interface MapboxOfflineArea {
   /** Longitude (west, east) and latitude (south, north) in degrees. Cannot cross the antimeridian. */

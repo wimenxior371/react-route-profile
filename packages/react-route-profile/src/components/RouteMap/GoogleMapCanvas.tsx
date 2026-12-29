@@ -1,3 +1,7 @@
+import { Status, Wrapper } from "@googlemaps/react-wrapper";
+import type { ComponentType } from "react";
+import { useI18n } from "../../i18n";
+import Loader from "../Loader";
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import {
   DEFAULT_CENTER,
@@ -17,7 +21,7 @@ import styles from "./GoogleMapCanvas.module.css";
 import { HoverStateChangeSource, useHover, useProfileCenter, type HoverState } from "./HoverContext";
 import { googleMapTypes, type GoogleMapType } from "../../mapTypes";
 
-interface GoogleMapCanvasProps {
+export interface GoogleMapCanvasProps {
   textured?: boolean;
   mapType?: GoogleMapType;
   standardGoogleControl?: boolean;
@@ -383,3 +387,19 @@ function flyOver(map: google.maps.Map, frame: PlaybackFrame) {
   }
   return () => cancelAnimationFrame(id);
 }
+
+// Mount the canvas and its location effects only after the Google SDK is ready.
+export function withGoogleMaps<P extends GoogleMapCanvasProps>(Canvas: ComponentType<P>) {
+  return function GoogleMap(props: P & { apiKey: string }) {
+    const { routeMap } = useI18n();
+    return (
+      <Wrapper apiKey={props.apiKey} render={(status) => (
+        <Loader message={status === Status.FAILURE ? routeMap.googleMapsFailure : undefined} height={props.height} />
+      )}>
+        <Canvas {...props} />
+      </Wrapper>
+    );
+  };
+}
+
+export const GoogleMap = withGoogleMaps(GoogleMapCanvas);

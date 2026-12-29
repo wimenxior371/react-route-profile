@@ -93,6 +93,8 @@ The [Mapbox mobile SDKs](https://docs.mapbox.com/help/dive-deeper/mobile-offline
 
 ### Download a region from code
 
+A download manager can import helpers from `react-route-profile/native/offline` and presets from `react-route-profile/map-types` without loading the map or elevation chart. Use `nativeMapboxMapTypes` for the list of downloadable styles. The [example manager](../../example-native/OfflineMap.tsx) uses these imports.
+
 Call `downloadMapboxOfflineRegion` in an iOS or Android app using the [Mapbox provider above](#configure-mapbox). You can run it from an app startup script, a trip preparation function or a button. No map needs to be mounted. The device SDK stores the tiles locally, so a standalone Node.js or Bun script on your computer cannot populate this cache.
 
 ```ts

@@ -1,5 +1,4 @@
-import { Status, Wrapper } from "@googlemaps/react-wrapper";
-import { type CSSProperties, useMemo, useRef } from "react";
+import { lazy, Suspense, type CSSProperties, useMemo, useRef } from "react";
 import { useMapType } from "../../mapTypes";
 import { MapTypeControl } from "./MapTypeControl";
 import { useOrientation } from "../../hooks/useOrientation";
@@ -8,8 +7,7 @@ import { theme as defaultTheme } from "../../theme";
 import { ThemeProvider } from "../../theme-provider";
 import Loader from "../Loader";
 import { prepareRoute } from "../../prepareRoute";
-import { MapboxCanvas } from "./MapboxCanvas";
-import { GoogleMapCanvas } from "./GoogleMapCanvas";
+import { MapboxCanvas } from "./LazyMapboxCanvas";
 import { useChartFullscreen } from "./hooks/useChartFullscreen";
 import { useRouteMapFullscreen } from "./hooks/useRouteMapFullscreen";
 import { useResponsiveRouteMapTheme } from "./hooks/useResponsiveRouteMapTheme";
@@ -20,6 +18,8 @@ import styles from "./RouteMap.module.css";
 import type { Provider, RouteMapProps } from "./types";
 
 export type { RouteMapProps } from "./types";
+
+const GoogleMap = lazy(async () => ({ default: (await import("./GoogleMapCanvas")).GoogleMap }));
 
 const RenderLoader = ({
   message,
@@ -100,21 +100,13 @@ const RouteMapContent = ({
           style={containerStyle}
         >
           {provider !== "google" ? (
-            <MapboxCanvas textured={types.textured} provider={provider} styleURL={types.styleURL} terrain={types.terrain} hideControls={isChartExpanded} route={route} prepared={prepared} height={isMapFullscreen ? "100%" : height}
+            <MapboxCanvas routeOnly={types.routeOnly} textured={types.textured} provider={provider} styleURL={types.styleURL} terrain={types.terrain} hideControls={isChartExpanded} route={route} prepared={prepared} height={isMapFullscreen ? "100%" : height}
               isHorizontal={isHorizontal} />
           ) : (
-            <Wrapper
-              apiKey={apiKey}
-              render={(status) => (
-                <RenderLoader
-                  message={status === Status.FAILURE ? routeMap.googleMapsFailure : undefined}
-                  height={height}
-                />
-              )}
-            >
-              <GoogleMapCanvas textured={types.textured} mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
+            <Suspense fallback={<Loader height={height} />}>
+              <GoogleMap apiKey={apiKey} textured={types.textured} mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
               onGoogleTypeChange={types.onGoogleTypeChange} route={route} prepared={prepared} height={height} isHorizontal={isHorizontal} />
-            </Wrapper>
+            </Suspense>
           )}
           {types.control && !isChartExpanded && <MapTypeControl {...types.control} />}
           <RouteMapChartLayer

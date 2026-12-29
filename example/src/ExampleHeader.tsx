@@ -1,5 +1,5 @@
 import { tutorial } from "@rrp/example-route";
-import { RouteLineStyle, googleMapTypes, mapboxMapTypes, type MapType } from "react-route-profile";
+import { RouteLineStyle, googleMapTypes, mapboxMapTypes, type WebMapType as MapType } from "react-route-profile/map-types";
 import type { Ref } from "react";
 import { Link } from "react-scroll";
 import { version } from "../../packages/react-route-profile/package.json";

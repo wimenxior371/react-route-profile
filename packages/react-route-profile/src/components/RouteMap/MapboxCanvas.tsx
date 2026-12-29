@@ -34,6 +34,8 @@ export interface MapboxProvider extends MapboxOptions {
 type Props = {
   provider: MapboxProvider;
   styleURL: string;
+  routeOnly: boolean;
+  colorScheme?: "light" | "dark";
   terrain: boolean;
   textured: boolean;
   hideControls: boolean;
@@ -45,13 +47,20 @@ type Props = {
   centerRef?: RefObject<((location: RouteCoordinate) => void) | null>;
 };
 
-export function MapboxCanvas({ provider, styleURL, terrain, textured, hideControls, route, prepared, isHorizontal, height, userLocation, centerRef }: Props) {
+export function MapboxCanvas({ provider, styleURL, routeOnly, colorScheme, terrain, textured, hideControls, route, prepared, isHorizontal, height, userLocation, centerRef }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<mapboxgl.Map | null>(null);
   const [instance, setInstance] = useState<mapboxgl.Map>();
-  const [loaded, setLoaded] = useState<{ view: mapboxgl.Map; url: string }>();
-  const activeStyle = useRef<string | undefined>(undefined);
-  const ready = loaded?.url === styleURL ? loaded.view : undefined;
+  // GL accepts a style object directly. No hosted style or basemap sources are needed.
+  const style = useMemo<string | mapboxgl.StyleSpecification>(() => routeOnly ? {
+    version: 8, sources: {}, layers: [{
+      id: "background", type: "background",
+      paint: { "background-color": colorScheme === "light" ? "#f5f5f5" : "#0f172a" },
+    }],
+  } : styleURL, [routeOnly, colorScheme, styleURL]);
+  const [loaded, setLoaded] = useState<{ view: mapboxgl.Map; style: typeof style }>();
+  const activeStyle = useRef<typeof style | undefined>(undefined);
+  const ready = loaded?.style === style ? loaded.view : undefined;
   const [failed, setFailed] = useState(false);
   const [automatic, setAutomatic] = useState(false);
   useEffect(() => { if (!terrain) setAutomatic(false); }, [terrain]);
@@ -90,10 +99,10 @@ export function MapboxCanvas({ provider, styleURL, terrain, textured, hideContro
     setLoaded(undefined);
     void provider.load().then(({ default: gl }) => {
       if (disposed) return;
-      const view = new gl.Map({ container: element, accessToken: token, style: styleURL, center: [lng, lat], zoom });
+      const view = new gl.Map({ container: element, accessToken: token, style, center: [lng, lat], zoom });
       map.current = view;
       markerClass.current = gl.Marker;
-      activeStyle.current = styleURL;
+      activeStyle.current = style;
       setInstance(view);
       const root = element.closest<HTMLElement>("[data-provider]");
       if (!centerRef && root) view.addControl(new gl.FullscreenControl({ container: root }));
@@ -105,7 +114,7 @@ export function MapboxCanvas({ provider, styleURL, terrain, textured, hideContro
       view.on("style.load", () => {
         if (!disposed && activeStyle.current) {
           setFailed(false);
-          setLoaded({ view, url: activeStyle.current });
+          setLoaded({ view, style: activeStyle.current });
         }
       });
     }).catch(() => { if (!disposed) setFailed(true); });
@@ -121,14 +130,14 @@ export function MapboxCanvas({ provider, styleURL, terrain, textured, hideContro
 
   // A new base style removes our GeoJSON sources. Wait for style.load before restoring them.
   useEffect(() => {
-    if (!instance || instance !== map.current || activeStyle.current === styleURL) return;
-    activeStyle.current = styleURL;
+    if (!instance || instance !== map.current || activeStyle.current === style) return;
+    activeStyle.current = style;
     setFailed(false);
     setLoaded(undefined);
-    instance.setStyle(styleURL, {
+    instance.setStyle(style, {
       diff: false, localFontFamily: undefined, localIdeographFontFamily: undefined,
     });
-  }, [instance, styleURL]);
+  }, [instance, style]);
 
   useEffect(() => {
     if (!instance || instance !== map.current) return;
@@ -374,9 +383,9 @@ export function MapboxCanvas({ provider, styleURL, terrain, textured, hideContro
   if (!token) return <Loader height={height} message={routeMap.mapboxTokenMissing} />;
   return (
     <div style={{ height, position: "relative" }} onPointerDownCapture={() => { playback.pause(); cancelPending(); }}>
-      <div ref={container} style={{ position: "absolute", isolation: "isolate", inset: "0 0 var(--rrp-profile-bottom-inset, 0px)" }} />
+      <div ref={container} style={{ position: "absolute", isolation: "isolate", inset: 0 }} />
       {tracking && ready && !failed && (
-        <div aria-hidden style={{ position: "absolute", inset: "0 0 var(--rrp-profile-bottom-inset, 0px)",
+        <div aria-hidden style={{ position: "absolute", inset: 0,
           display: "grid", placeItems: "center", pointerEvents: "none" }}>
           <div style={{ width: 2 * layout.hoverMarkerScale, height: 2 * layout.hoverMarkerScale,
             borderRadius: "50%", backgroundColor: dots.mapActive, boxShadow: "0 0 0 1.5px #fff" }} />

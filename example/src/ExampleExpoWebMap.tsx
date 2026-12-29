@@ -10,6 +10,6 @@ export default function ExampleExpoWebMap({ provider, mapType, routeLineStyle, o
   height: string;
   theme: PartialTheme;
 }) {
-  return <RouteMap provider={provider} routeLineStyle={routeLineStyle} mapType={mapType} showMapTypeControl={provider === "google" ? undefined : true} onMapTypeChange={onMapTypeChange}
+  return <RouteMap provider={provider} routeLineStyle={routeLineStyle} mapType={mapType} showMapTypeControl onMapTypeChange={onMapTypeChange}
     apiKey={apiKey} routes={exampleRoutes} userLocation={sampleLocation} height={height} theme={theme} />;
 }

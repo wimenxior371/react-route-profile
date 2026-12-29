@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import { MapboxMapType, mapboxMapTypes } from "../mapTypes";
+import { MapboxMapType, nativeMapboxMapTypes as mapboxMapTypes } from "../mapPresets";
 import { publicToken } from "../mapbox";
 import type { MapboxProvider } from "./MapboxCanvas";
 import { mapboxOfflinePackOptions, type MapboxOfflineArea, type MapboxOfflineRegion } from "./offlineRegion";

@@ -45,9 +45,9 @@
 
 .rrpMapControls {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  right: 10px;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  right: calc(10px + env(safe-area-inset-right, 0px));
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -55,15 +55,11 @@
   pointer-events: none;
 }
 
-.rrpRoot:fullscreen .rrpMapControls,
-.rrpRootFullscreen .rrpMapControls {
-  top: calc(10px + env(safe-area-inset-top, 0px));
-  left: calc(10px + env(safe-area-inset-left, 0px));
-  right: calc(10px + env(safe-area-inset-right, 0px));
+.rrpMapControls > * {
+  pointer-events: auto;
 }
 
 .rrpMapControls > button:not(:where(.rrpCloseButton)) {
-  pointer-events: auto;
   color: var(--rrp-control-foreground);
   background: var(--rrp-control-background);
   box-shadow: var(--rrp-control-shadow);
@@ -350,11 +346,33 @@
   }
 }
 
-/* Keep the Mapbox logo and attribution interactive below the profile. */
+/* Keep provider attribution above a floating navigation bar without cropping the canvas. */
+.rrpRoot :global(.mapboxgl-ctrl-bottom-left),
+.rrpRoot :global(.mapboxgl-ctrl-bottom-right) {
+  bottom: var(--rrp-profile-bottom-inset, 0px);
+}
+
+.rrpRoot[data-provider="google"] :global(.gm-style > div > div:has(img[alt="Google"], .gm-style-cc)) {
+  translate: 0 calc(-1 * var(--rrp-profile-bottom-inset, 0px));
+}
+
+.rrpRoot[data-provider="google"] .rrpChartLayer:not(.rrpChartLayerExpanded) {
+  --rrp-profile-bottom-gap: 38px;
+}
+
 .rrpRoot[data-provider="mapbox"] .rrpChartLayer:not(.rrpChartLayerExpanded) {
   bottom: calc(38px + var(--rrp-profile-bottom-inset, 0px));
 }
 
 .rrpChartLayer.rrpCollapsed {
   height: auto;
+}
+
+@media (min-aspect-ratio: 1/1) and (max-height: 540px) {
+  .rrpRoot .rrpChartLayer:not(.rrpChartLayerExpanded) {
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    right: auto;
+    width: clamp(280px, 45%, 460px);
+    max-height: clamp(90px, 100% - var(--rrp-profile-bottom-inset, 0px) - 110px, 220px);
+  }
 }

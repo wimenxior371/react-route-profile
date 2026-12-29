@@ -485,8 +485,8 @@ test("reports Expo web profile fullscreen and resets it when closed or unmounted
   expect(onProfileFullscreenChange.mock.calls).toEqual([[true], [false], [true], [false]]);
 });
 
-test("uses portrait controls to center, select a route, and toggle fullscreen", async () => {
-  Object.assign(window, { innerWidth: 390, innerHeight: 820 });
+test.each([[390, 820], [820, 390]])("centers, picks a route and toggles fullscreen at %i × %i", async (innerWidth, innerHeight) => {
+  Object.assign(window, { innerWidth, innerHeight });
   const otherRoute = { ...route, id: "valley", name: "Valley" };
   await view.render(<ExpoWebRouteMap routes={[route, otherRoute]} apiKey="test" userLocation={{ latitude: 48, longitude: 20 }} />);
   const button = (name: string) => view.container.querySelector<HTMLButtonElement>('button[aria-label="' + name + '"]')!;
@@ -516,6 +516,40 @@ test("uses portrait controls to center, select a route, and toggle fullscreen", 
   expect(button("Exit route map fullscreen")).toBeTruthy();
   await act(async () => button("Exit route map fullscreen").click());
   expect(button("Open route map fullscreen")).toBeTruthy();
+});
+
+test("Expo web places custom map styles before fullscreen and keeps selection controlled", async () => {
+  Object.assign(window, { innerWidth: 820, innerHeight: 390 });
+  const changed = mock();
+  const routes = [route, { ...route, id: "valley" }];
+  const location = { latitude: 48, longitude: 20 };
+  await view.render(<ExpoWebRouteMap routes={routes} userLocation={location} apiKey="test"
+    profileBottomInset={72} onMapTypeChange={changed} mapType={GoogleMapType.Terrain}
+    excludedMapTypes={[GoogleMapType.Hybrid]}
+    renderMapTypePicker={({ options, current, select, onDismiss }) => (
+      <div role="dialog" aria-label={current?.label}>
+        {options.map(({ id, label }) => <button key={id} onClick={() => select(id)}>{label}</button>)}
+        <button onClick={onDismiss}>Cancel</button>
+      </div>
+    )} />);
+  const trigger = view.container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+  expect(trigger.previousElementSibling?.getAttribute("aria-label")).toBe("Choose route");
+  expect(trigger.nextElementSibling?.getAttribute("aria-label")).toBe("Open route map fullscreen");
+  expect(view.container.querySelector<HTMLElement>("[data-provider]")?.style.getPropertyValue("--rrp-profile-bottom-inset")).toBe("72px");
+  await act(async () => trigger.click());
+  const dialog = view.container.querySelector('[role="dialog"]')!;
+  expect(dialog.getAttribute("aria-label")).toBe("Terrain");
+  expect(dialog.textContent).not.toContain("Hybrid");
+  await act(async () => dialog.querySelector("button")!.click());
+  expect(changed).toHaveBeenCalledWith(GoogleMapType.Satellite);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => trigger.click());
+  await act(async () => view.container.querySelector<HTMLButtonElement>('[role="dialog"] button:last-child')!.click());
+  expect(changed).toHaveBeenCalledTimes(1);
+  await view.render(<ExpoWebRouteMap route={route} apiKey="test" renderMapTypeControl={pause =>
+    <button onClick={pause}>App layers</button>} />);
+  expect(view.container.textContent).toContain("App layers");
+  expect(view.container.querySelector('button[aria-label="Center on my location"]')).toBeNull();
 });
 
 test("supports header sizing and scoped theme and language overrides", async () => {
@@ -731,6 +765,8 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
   const load = mock(async () => ({ default: { Map: MapboxStub, Marker: MarkerStub, FullscreenControl: class {} } }));
   const provider = { type: "mapbox" as const, accessToken: "pk.example", load };
   await view.render(<RouteMap route={route} provider={{ ...provider, accessToken: "sk.invalid" }} />);
+  // The first Mapbox render loads its adapter asynchronously.
+  await act(async () => { await import("../packages/react-route-profile/src/components/RouteMap/MapboxCanvas"); });
   expect(view.container.textContent).toContain("public access token");
   expect(load).not.toHaveBeenCalled();
 
@@ -847,7 +883,8 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
   const fitted = { ...provider, fitRoute: true, styleURL: "mapbox://styles/custom/test" };
   await view.render(<RouteMap route={route} provider={fitted} mapType={MapboxMapType.Outdoors} showMapTypeControl />);
   expect(setStyle).toHaveBeenCalledWith(styleURL, expect.objectContaining({ diff: false }));
-  expect(view.container.querySelector("select")?.options.length).toBe(14);
+  expect(view.container.querySelector("select")?.options.length).toBe(15);
+  expect(view.container.querySelector('option[value="route-only"]')?.textContent).toBe("None (route only)");
   expect(view.container.querySelector("select")?.value).toBe(MapboxMapType.Outdoors);
   await act(async () => listeners.get("style.load")!({}));
   expect(addSource.mock.calls.filter(([id]) => id === "route").length).toBeGreaterThan(1);
@@ -943,6 +980,16 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
   expect(center).toBeTruthy();
   await act(async () => center!.click());
   expect(setCenter).toHaveBeenCalledWith([20, 48]);
+
+  await view.render(<ExpoWebRouteMap route={route} provider={provider} mapType={MapboxMapType.RouteOnly}
+    colorScheme="light" showMapTypeControl profileBottomInset={72} />);
+  expect(setStyle).toHaveBeenLastCalledWith({
+    version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#f5f5f5" } }],
+  }, expect.anything());
+  await act(async () => listeners.get("style.load")!({}));
+  expect(view.container.querySelector("select")?.value).toBe("route-only");
+  expect(trackColor()).toBe(theme.colors.primaryMuted);
+  expect(compass()).toBeFalsy();
 
   await view.render(null);
   Object.assign(window, { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) });

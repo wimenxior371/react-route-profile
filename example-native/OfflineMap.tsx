@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
-  downloadMapboxOfflineRegion, getDownloadedMapboxRegions, MapboxMapType, mapboxMapTypes, mapboxOfflinePackOptions,
+  downloadMapboxOfflineRegion, getDownloadedMapboxRegions, mapboxOfflinePackOptions,
   type MapboxOfflineArea, type MapboxOfflineProgress, type MapboxProvider,
-} from "react-route-profile/native";
+} from "react-route-profile/native/offline";
+import { MapboxMapType, nativeMapboxMapTypes as mapboxMapTypes } from "react-route-profile/map-types";
 import { PickerCloseButton } from "./RoutePicker";
 
 export const offlineRegion: MapboxOfflineArea = {
@@ -60,7 +61,7 @@ export function useOfflineMap(provider: MapboxProvider | undefined, selected: Ma
     return () => { active = false; };
   }, [provider, revision]);
 
-  async function download(mapType: MapboxMapType) {
+  async function download(mapType: (typeof mapboxMapTypes)[number]["id"]) {
     if (!provider || checking || pending.current || saved.some((item) => item.mapType === mapType)) return;
     pending.current = true;
     setBusy(mapType);

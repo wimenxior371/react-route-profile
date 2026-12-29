@@ -1,5 +1,4 @@
 import "react-route-profile/index.css";
-import "mapbox-gl/dist/mapbox-gl.css";
 import { lazy, Suspense } from "react";
 import { type MapType, type RouteLineStyle, RouteMap } from "react-route-profile";
 import type { PartialTheme } from "react-route-profile";

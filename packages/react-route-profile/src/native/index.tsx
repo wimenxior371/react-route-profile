@@ -35,13 +35,8 @@ import { useProfileCamera, type MapHandle, type MarkerHandle } from "./useProfil
 const MERGED_LOCATION_DISTANCE_METERS = 10;
 
 export type { MapTypePickerProps } from "./MapTypePicker";
-export { mapboxOfflinePackOptions, type MapboxOfflineArea, type MapboxOfflineRegion } from "./offlineRegion";
-export {
-  downloadMapboxOfflineRegion, downloadMapboxOfflineRegions, getDownloadedMapboxRegions,
-  getMapboxOfflineRegionStatus, type MapboxOfflineDownload, type MapboxOfflineProgress,
-} from "./offlineDownload";
-export type { MapboxProvider } from "./MapboxCanvas";
-export { MapboxMapType, GoogleMapType, RouteLineStyle, mapboxMapTypes, nativeGoogleMapTypes as googleMapTypes, type MapType } from "../mapTypes";
+export * from "./offline";
+export { MapboxMapType, GoogleMapType, RouteLineStyle, nativeMapboxMapTypes as mapboxMapTypes, nativeGoogleMapTypes as googleMapTypes, type MapType } from "../mapTypes";
 export type { RouteMapLang } from "../i18n";
 export { theme } from "../theme";
 export type { PartialTheme, Theme } from "../theme";

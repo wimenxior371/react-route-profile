@@ -1,9 +1,7 @@
 import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import type { MapTypeControlProps } from "../mapTypes";
 
-export interface MapTypePickerProps extends MapTypeControlProps {
-  onDismiss: () => void;
-}
+export type { MapTypePickerProps } from "../mapTypes";
 
 // The default list stays inside the map. A host can replace it with its own screen.
 export function MapTypeMenu({ options, current, select, top, right, backgroundColor, color }: MapTypeControlProps & {

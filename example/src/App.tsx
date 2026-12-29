@@ -14,7 +14,10 @@ const mapbox: MapboxProvider = {
   type: "mapbox",
   accessToken: import.meta.env.VITE_MAPBOX_ACCESS_TOKEN?.trim() ?? "",
   fitRoute: true,
-  load: () => import("mapbox-gl"),
+  load: async () => {
+    const [gl] = await Promise.all([import("mapbox-gl"), import("mapbox-gl/dist/mapbox-gl.css")]);
+    return gl;
+  },
 };
 
 const providers = availableProviders(!!mapbox.accessToken, !!apiKey);

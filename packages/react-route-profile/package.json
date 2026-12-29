@@ -1,6 +1,6 @@
 {
   "name": "react-route-profile",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "private": false,
   "type": "module",
   "packageManager": "bun@1.4.5",
@@ -28,6 +28,18 @@
       "default": "./dist/index.js"
     },
     "./index.css": "./dist/index.css",
+    "./map-types": {
+      "types": "./dist/map-types.d.ts",
+      "import": "./dist/map-types.js",
+      "require": "./dist/map-types.cjs",
+      "default": "./dist/map-types.js"
+    },
+    "./native/offline": {
+      "types": "./dist/native-offline.d.ts",
+      "import": "./dist/native-offline.js",
+      "require": "./dist/native-offline.cjs",
+      "default": "./dist/native-offline.js"
+    },
     "./native": {
       "types": "./dist/native.d.ts",
       "import": "./dist/native.js",

@@ -26,6 +26,12 @@ pnpm add react-route-profile
 yarn add react-route-profile
 ```
 
+## Loading only what you use
+
+The browser entries load the selected provider’s renderer on demand. To load the Mapbox SDK and its CSS together, see the [web example](../../example/src/App.tsx).
+
+For a settings screen, import enums and preset lists from `react-route-profile/map-types`. This entry has no runtime dependencies. Use `googleMapTypes` and `mapboxMapTypes` on the web, or `nativeGoogleMapTypes` and `nativeMapboxMapTypes` on iOS and Android. For a native download manager, import the pack helpers from `react-route-profile/native/offline`. Existing imports from the map components’ entry points continue to work.
+
 ## Mapbox on the web
 
 Both the React and Expo web entries accept the same Mapbox provider. Install `mapbox-gl` v3, import its CSS, and pass a loader so the SDK downloads only when selected. Use a dedicated public access token restricted to your site with `styles:read` and `fonts:read`. See [Mapbox token security](https://docs.mapbox.com/help/dive-deeper/how-to-use-mapbox-securely/#access-tokens).
@@ -51,7 +57,7 @@ The optional `fitRoute` fits the route above the profile and uses the route zoom
 
 The web, Expo web and native entries export separate `MapboxMapType` and `GoogleMapType` enums. Both providers use the same themed waypoint pins and labels on each platform.
 
-On web, Google Maps uses its standard Map / Satellite bar by default, including when `mapType` is set. Set `showMapTypeControl={true}` to use the layers picker or `showMapTypeControl={false}` to hide both. A nonempty `excludedMapTypes` list selects the filtered layers picker unless controls are hidden. Expo web keeps its existing layout with the standard Google bar in landscape only.
+On web, Google Maps uses its standard Map / Satellite bar by default, including when `mapType` is set. Set `showMapTypeControl={true}` to use the layers picker or `showMapTypeControl={false}` to hide both. A nonempty `excludedMapTypes` list selects the filtered layers picker unless controls are hidden. Expo web shows the standard Google bar in landscape by default. Pass `showMapTypeControl` for a layers button in both orientations.
 
 On native, use `renderMapTypePicker` for an app-owned style dialog and pass `OverlayComponent={Modal}` from React Native for window-level fullscreen presentation. See the [native example](../../example-native/App.tsx).
 
@@ -73,6 +79,7 @@ function TrailMap({ route, mapbox }: { route: RouteConfig; mapbox: MapboxProvide
 - Choose a [route line style](#route-line-styles) independently of the basemap.
 - While dragging the profile, the marker follows each selection. The camera ignores shifts of up to 1.5 m and automatic heading changes of up to 5.4° (3% of the 50 m tracking range and a 180° turn). Small changes accumulate, so gradual turns still register. Manual rotation and north reset remain immediate.
 - Mapbox defaults to `MapboxMapType.Outdoors3D`. Use `provider.styleURL` for a custom style when no preset is selected.
+- On web and Expo web, `MapboxMapType.RouteOnly` draws the route, waypoints and location on a plain background. It still uses Mapbox GL and your public token. The style has no basemap sources and requires no hosted style file.
 - Google defaults to `GoogleMapType.Satellite`. Choose `Roadmap`, `Terrain`, or `Hybrid` for other basemaps. Native also supports `None`.
 - Pass `excludedMapTypes` with the active provider’s enum values. For example, `excludedMapTypes={[GoogleMapType.Hybrid]}` hides Hybrid. An unavailable selection falls back to the first visible style. Excluding all options hides the picker.
 - For a custom picker, `mapboxMapTypes` and `googleMapTypes` list the available enum values as `id` with a display `label`. Apply the same filter to any separate style menu your app renders.
@@ -140,16 +147,18 @@ Use a Maps JavaScript API key authorized for the website hosting your app. Use `
 
 ## Expo web
 
-In your Expo app’s web-specific file, import the browser map from the Expo web entry. Use the same Mapbox provider as on web or supply a Google Maps JavaScript API key. Pass your location when available. The portrait map has a route picker for multiple routes and a compact elevation profile with horizontal scrolling from ten stops.
+In your Expo app’s web-specific file, import the browser map from the Expo web entry. Use the same Mapbox provider as on web or supply a Google Maps JavaScript API key. Pass your location when available. The center button appears when a location is available. The route picker appears for multiple routes. Both work in portrait, landscape and fullscreen. Short landscape screens use a smaller elevation profile.
 
 ```tsx
 import { RouteMap } from "react-route-profile/expo-web";
 import "react-route-profile/index.css";
 
-<RouteMap apiKey={mapsJavaScriptKey} routes={routes} userLocation={userLocation} lang="en" />;
+<RouteMap apiKey={mapsJavaScriptKey} routes={routes} userLocation={userLocation} showMapTypeControl lang="en" />;
 ```
 
-The web entry accepts a single `route` or a `routes` list. The list uses a built-in picker by default. To supply your own picker, pass `renderRoutePicker` and use the exported `RoutePickerProps` type. Pass `profileBottomInset` in pixels to position the embedded profile above an overlaid navigation bar. Use `onProfileFullscreenChange` to hide that navigation while the profile is fullscreen. Pass `colorScheme="light"` for a light profile, picker, and map controls. The default list opens inside the map. When using `renderRoutePicker`, the app supplies any dialog and manages its focus and dismissal.
+The web entry accepts a single `route` or a `routes` list. The list uses a built-in picker by default. To supply your own picker, pass `renderRoutePicker` and use the exported `RoutePickerProps` type. Pass `profileBottomInset` in pixels to keep the profile and attribution above a floating navigation bar while the map fills its container. Fullscreen ignores this inset. Use `onProfileFullscreenChange` to hide that navigation while the profile is fullscreen. Pass `colorScheme="light"` for a light profile, picker, and map controls. The default list opens inside the map. When using `renderRoutePicker`, the app supplies any dialog and manages its focus and dismissal.
+
+Use `renderMapTypePicker` to keep the layers button and supply your own dialog. It receives the same `MapTypePickerProps` as native. Render the available `options`, mark `current?.id`, call `select(id)` to choose and close, or call `onDismiss()` to cancel. Opening the dialog pauses playback. To replace the button too, use `renderMapTypeControl={(pause) => <MyLayersButton onOpen={pause} />}`. This takes precedence over the built-in picker.
 
 ## React Native and Expo
 
@@ -172,10 +181,10 @@ The map opens fullscreen by default with safe-area controls. The [Native guide](
 Offline downloads are available for Mapbox on iOS and Android. Web and Expo web load maps online. Call the helper with a [native Mapbox provider](NATIVE.md#configure-mapbox) before mounting the map. Each pack covers one preset, bounding box and zoom range. The two 3D presets include elevation tiles and use separate packs from their 2D versions.
 
 ```ts
+import { MapboxMapType } from "react-route-profile/map-types";
 import {
-  downloadMapboxOfflineRegion, MapboxMapType,
-  type MapboxOfflineRegion, type MapboxProvider,
-} from "react-route-profile/native";
+  downloadMapboxOfflineRegion, type MapboxOfflineRegion, type MapboxProvider,
+} from "react-route-profile/native/offline";
 
 const region: MapboxOfflineRegion = {
   bounds: { west: 20.2, south: 48.75, east: 20.69, north: 49.06 },

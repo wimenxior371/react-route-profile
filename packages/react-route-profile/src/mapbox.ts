@@ -3,7 +3,8 @@ import type { PreparedRoute } from "./prepareRoute";
 import type { RouteCoordinate } from "./profilePath";
 import { routeLineColor } from "./routeSurfaces";
 
-export const outdoorsStyle = "outdoors-v12";
+import { outdoorsStyle } from "./mapPresets";
+export { outdoorsStyle };
 export const terrain3D = {
   id: "rrp-terrain-dem",
   url: "mapbox://mapbox.mapbox-terrain-dem-v1",

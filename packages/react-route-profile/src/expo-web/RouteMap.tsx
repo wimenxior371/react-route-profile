@@ -1,5 +1,4 @@
-import { Status, Wrapper } from "@googlemaps/react-wrapper";
-import { type CSSProperties, useCallback, useEffect, type ComponentProps, type RefObject, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useMapType } from "../mapTypes";
 import { MapTypeControl } from "../components/RouteMap/MapTypeControl";
 import { useOrientation } from "../hooks/useOrientation";
@@ -7,14 +6,12 @@ import { I18nProvider, useI18n } from "../i18n";
 import { prepareRoute, type PreparedRoute } from "../prepareRoute";
 import type { RouteCoordinate } from "../profilePath";
 import { theme as defaultTheme } from "../theme";
-import { ThemeProvider, useTheme } from "../theme-provider";
+import { ThemeProvider } from "../theme-provider";
 import type { RouteConfig } from "../types";
-import { useRouteCamera } from "../useRouteCamera";
 import Loader from "../components/Loader";
 import { findNearestPoint } from "../components/RouteMap/ElevationChart/utils";
-import { MapboxCanvas } from "../components/RouteMap/MapboxCanvas";
+import { MapboxCanvas } from "../components/RouteMap/LazyMapboxCanvas";
 import type { Provider } from "../components/RouteMap/types";
-import { followProfile, GoogleMapCanvas } from "../components/RouteMap/GoogleMapCanvas";
 import { useChartFullscreen } from "../components/RouteMap/hooks/useChartFullscreen";
 import { useExpoWebFullscreen } from "./useExpoWebFullscreen";
 import { useResponsiveRouteMapTheme } from "../components/RouteMap/hooks/useResponsiveRouteMapTheme";
@@ -26,6 +23,8 @@ import styles from "./RouteMap.module.css";
 import type { RouteMapProps } from "./types";
 
 export type { RouteMapProps, RoutePickerProps } from "./types";
+
+const ExpoWebGoogleMap = lazy(async () => ({ default: (await import("./ExpoWebMapCanvas")).ExpoWebGoogleMap }));
 
 const RenderLoader = ({
   message,
@@ -73,6 +72,8 @@ const RouteMapContent = ({
   prepared,
   routes,
   renderRoutePicker,
+  renderMapTypePicker,
+  renderMapTypeControl,
   setRouteId,
   userLocation,
   height = "100dvh",
@@ -83,7 +84,10 @@ const RouteMapContent = ({
   theme = defaultTheme,
   colorScheme = "dark",
 }: RouteMapProps & { activeRoute: RouteConfig; prepared: PreparedRoute; setRouteId: (value: string) => void }) => {
-  const types = useMapType(provider, { mapType, routeLineStyle, excludedMapTypes, showMapTypeControl, onMapTypeChange });
+  const types = useMapType(provider, {
+    mapType, routeLineStyle, excludedMapTypes, onMapTypeChange,
+    showMapTypeControl: renderMapTypeControl ? false : showMapTypeControl ?? (renderMapTypePicker ? true : undefined),
+  });
   const rootRef = useRef<HTMLDivElement | null>(null);
   const centerRef = useRef<((location: RouteCoordinate) => void) | null>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
@@ -91,7 +95,7 @@ const RouteMapContent = ({
   const { isFullscreen, fallback, toggleFullscreen } = useExpoWebFullscreen(rootRef);
   const { isHorizontal } = useOrientation();
   const { routeMap } = useI18n();
-  const { clearHover, setHover } = useHover();
+  const { clearHover, setHover, playback } = useHover();
   const { isChartExpanded, toggleChartExpanded } = useChartFullscreen();
   useEffect(() => {
     if (!isChartExpanded || !onProfileFullscreenChange) return;
@@ -106,7 +110,7 @@ const RouteMapContent = ({
     width: viewport.width,
     height: viewport.height,
   });
-  const mapHeight = fallback ? "100dvh" : height;
+  const mapHeight = isFullscreen ? "100dvh" : height;
   const portrait = !isHorizontal;
 
   function selectRoute(id: string) {
@@ -120,6 +124,7 @@ const RouteMapContent = ({
 
   function centerOnLocation() {
     if (!userLocation) return;
+    playback.pause();
     const { latitude: lat, longitude: lng } = userLocation;
     if (provider === "google") mapRef.current?.setCenter({ lat, lng });
     else centerRef.current?.(userLocation);
@@ -149,25 +154,26 @@ const RouteMapContent = ({
       <div ref={rootRef} data-provider={provider === "google" ? "google" : "mapbox"} data-color-scheme={colorScheme} className={[styles.rrpRoot, fallback && styles.rrpRootFullscreen, className].filter(Boolean).join(" ")}
         style={containerStyle}>
         {provider !== "google" ? (
-          <MapboxCanvas textured={types.textured} provider={provider} styleURL={types.styleURL} terrain={types.terrain} hideControls={isChartExpanded} route={route} prepared={prepared} height={mapHeight}
+          <MapboxCanvas routeOnly={types.routeOnly} colorScheme={colorScheme} textured={types.textured} provider={provider} styleURL={types.styleURL} terrain={types.terrain} hideControls={isChartExpanded} route={route} prepared={prepared} height={mapHeight}
             isHorizontal={isHorizontal} userLocation={userLocation} centerRef={centerRef} />
         ) : (
-          <Wrapper apiKey={apiKey} render={(status) => (
-            <RenderLoader message={status === Status.FAILURE ? routeMap.googleMapsFailure : undefined} height={mapHeight} />
-          )}>
-            <ExpoWebMapCanvas textured={types.textured} mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
+          <Suspense fallback={<Loader height={mapHeight} />}>
+            <ExpoWebGoogleMap apiKey={apiKey} textured={types.textured} mapType={types.googleType} standardGoogleControl={types.standardGoogleControl}
               onGoogleTypeChange={types.onGoogleTypeChange} route={route} prepared={prepared} height={mapHeight} isHorizontal={isHorizontal}
               mapRef={mapRef} userLocation={userLocation} builtInControls={isHorizontal} fullscreenControl={false} />
-          </Wrapper>
+          </Suspense>
         )}
         {!isChartExpanded && (
-          <RouteMapControls mapTypeControl={types.control && <MapTypeControl {...types.control} inline />} routeName={route.name}
-            picker={portrait && routes && routes.length > 1 ? {
+          <RouteMapControls routeName={route.name}
+            mapTypeControl={renderMapTypeControl ? renderMapTypeControl(playback.pause) : types.control && (
+              <MapTypeControl {...types.control} inline onOpen={playback.pause} renderPicker={renderMapTypePicker} />
+            )}
+            picker={routes && routes.length > 1 ? {
               routes, selectedRouteId: route.id, onSelectRoute: selectRoute,
               onDismiss: () => setPickerOpen(false), render: renderRoutePicker,
             } : undefined}
-            pickerOpen={pickerOpen} onOpenPicker={() => setPickerOpen(true)}
-            onCenter={portrait && userLocation ? centerOnLocation : undefined}
+            pickerOpen={pickerOpen} onOpenPicker={() => { playback.pause(); setPickerOpen(true); }}
+            onCenter={userLocation ? centerOnLocation : undefined}
             fullscreen={isFullscreen} onToggleFullscreen={() => void toggleFullscreen()} />
         )}
         <RouteMapChartLayer key={route.id} route={route} prepared={prepared} portrait={portrait}
@@ -176,58 +182,3 @@ const RouteMapContent = ({
     </ThemeProvider>
   );
 };
-
-function ExpoWebMapCanvas({ userLocation, ...canvas }: ComponentProps<typeof GoogleMapCanvas> & {
-  mapRef: RefObject<google.maps.Map | null>;
-  userLocation?: RouteCoordinate | null;
-}) {
-  const { colors } = useTheme();
-  const { mapRef, prepared: { path, maxDistance } } = canvas;
-  const movingMarker = useRef<google.maps.Marker | null>(null);
-  const reduceMotion = useRef(true);
-
-  useEffect(() => {
-    const preference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!preference) return;
-    const update = () => { reduceMotion.current = preference.matches; };
-    update();
-    preference.addEventListener("change", update);
-    return () => { preference.removeEventListener("change", update); };
-  }, []);
-
-  const applyPosition = useCallback((map: google.maps.Map, marker: RouteCoordinate, center?: RouteCoordinate) => {
-    if (center) followProfile(map, center);
-    movingMarker.current?.setPosition({ lat: marker.latitude, lng: marker.longitude });
-  }, []);
-
-  const { moveTo, cancelPending } = useRouteCamera(mapRef, path, reduceMotion, applyPosition);
-  const updateHighlight = useCallback<NonNullable<ComponentProps<typeof GoogleMapCanvas>["onHighlightPosition"]>>(
-    (marker, selection) => {
-      movingMarker.current = marker;
-      if (marker && selection?.source === HoverStateChangeSource.Chart) {
-        const coordinate = { latitude: selection.lat, longitude: selection.lng };
-        const distance = selection.distance ?? 0;
-        moveTo(path?.nearest(coordinate, distance / (maxDistance || 1)) ?? { coordinate, distance });
-      } else {
-        cancelPending();
-        if (marker && selection) marker.setPosition({ lat: selection.lat, lng: selection.lng });
-      }
-    },
-    [cancelPending, maxDistance, moveTo, path],
-  );
-
-  useEffect(() => {
-    if (!userLocation || !mapRef?.current) return;
-    const marker = new window.google.maps.Marker({
-      map: mapRef.current,
-      position: { lat: userLocation.latitude, lng: userLocation.longitude },
-      icon: {
-        path: window.google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: colors.primary,
-        fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2,
-      },
-    });
-    return () => { marker.setMap(null); };
-  }, [colors.primary, mapRef, userLocation]);
-
-  return <GoogleMapCanvas {...canvas} onHighlightPosition={updateHighlight} onMapPointerDown={cancelPending} />;
-}

@@ -162,6 +162,10 @@ function RouteMap(props: React.ComponentProps<typeof nativeProfile.RouteMap>) {
   return <nativeProfile.RouteMap OverlayComponent={Modal} {...props} />;
 }
 mock.module("react-route-profile/native", () => nativeProfile);
+const offline = await import("../packages/react-route-profile/src/native/offline");
+mock.module("react-route-profile/native/offline", () => offline);
+const presets = await import("../packages/react-route-profile/src/mapPresets");
+mock.module("react-route-profile/map-types", () => presets);
 const { MapStylePicker } = await import("../example-native/MapStylePicker");
 const { estimatedSize, useOfflineMap, offlineRegion: savedRegion } = await import("../example-native/OfflineMap");
 let view: ReturnType<typeof mount>;
@@ -1288,6 +1292,14 @@ test("Android retries partial terrain packs with the DEM tileset and preserves c
   } finally {
     Object.assign(Platform, { OS: original });
   }
+});
+
+test("standalone offline imports share the native helpers and exclude browser-only styles", () => {
+  expect(offline.downloadMapboxOfflineRegion).toBe(downloadMapboxOfflineRegion);
+  expect(nativeProfile.mapboxMapTypes).toBe(presets.nativeMapboxMapTypes);
+  expect(presets.mapboxMapTypes.map(({ id }) => id)).toContain(MapboxMapType.RouteOnly);
+  expect(nativeProfile.mapboxMapTypes.map(({ id }) => id)).not.toContain(MapboxMapType.RouteOnly);
+  expect(() => offline.mapboxOfflinePackOptions({ ...savedRegion, mapType: MapboxMapType.RouteOnly })).toThrow(RangeError);
 });
 
 test("the script leaves unknown packs untouched and rejects invalid credentials or bounds", async () => {
