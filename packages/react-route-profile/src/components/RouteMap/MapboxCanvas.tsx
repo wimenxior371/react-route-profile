@@ -11,13 +11,20 @@ import type { PreparedRoute } from "../../prepareRoute";
 import type { RouteCoordinate } from "../../profilePath";
 import { useTheme } from "../../theme-provider";
 import type { RouteConfig } from "../../types";
-import { PLAYBACK_MIN_ZOOM } from "../../useRoutePlayback";
-import { useAutomaticHeading, useRouteCamera } from "../../useRouteCamera";
+import { waitForPivot } from "../../useRoutePlayback";
+import { PROFILE_MIN_ZOOM, useAutomaticHeading, useRouteCamera } from "../../useRouteCamera";
 import Loader from "../Loader";
 import { findNearestPointByCoordinates } from "./ElevationChart/utils";
 import { MapRotationControl } from "./MapRotationControl";
 import { useWaypointStyle } from "./useWaypointStyle";
 import { HoverStateChangeSource, useHover, useProfileCenter } from "./HoverContext";
+
+const profileZoomLevel = mapboxZoom(PROFILE_MIN_ZOOM);
+
+function followProfile(map: mapboxgl.Map, point: RouteCoordinate, bearing?: number) {
+  map.jumpTo({ center: position(point), ...(bearing != null && { bearing }),
+    ...(map.getZoom() < profileZoomLevel && { zoom: profileZoomLevel }) });
+}
 
 export interface MapboxProvider extends MapboxOptions {
   fitRoute?: boolean;
@@ -65,7 +72,7 @@ export function MapboxCanvas({ provider, styleURL, terrain, textured, hideContro
   const { path } = prepared;
   const reduceMotion = useRef(true);
   const applyPosition = useCallback((view: mapboxgl.Map, point: RouteCoordinate, center?: RouteCoordinate) => {
-    if (center) view.setCenter(position(center));
+    if (center) followProfile(view, center);
     updateDot(view, "cursor", point);
   }, []);
   const { moveTo, cancelPending } = useRouteCamera(map, path, reduceMotion, applyPosition);
@@ -315,14 +322,22 @@ export function MapboxCanvas({ provider, styleURL, terrain, textured, hideContro
   const { subscribe } = playback;
   useEffect(() => subscribe(({ position: target, heading }) => {
     if (!ready || ready !== map.current) return;
-    const floor = mapboxZoom(PLAYBACK_MIN_ZOOM);
-    ready.jumpTo({ center: position(target.coordinate), bearing: heading, ...(ready.getZoom() < floor && { zoom: floor }) });
+    followProfile(ready, target.coordinate, heading);
   }), [subscribe, ready]);
 
   // The camera already follows the point. Avoid re-tiling a moving GeoJSON source.
   useEffect(() => {
     if (tracking && ready && ready === map.current) updateDot(ready, "cursor");
   }, [tracking, ready]);
+
+  const { opening, resume } = playback;
+  useEffect(() => {
+    if (!opening || !ready) return;
+    return waitForPivot(opening, resume, async () => {
+      const { lat, lng } = ready.getCenter();
+      return { center: { latitude: lat, longitude: lng }, zoom: ready.getZoom() + 1 };
+    });
+  }, [opening, resume, ready]);
 
   const followTarget = follow ? routePosition : undefined;
   useEffect(() => {
@@ -331,7 +346,7 @@ export function MapboxCanvas({ provider, styleURL, terrain, textured, hideContro
       if (!playback.playing) updateDot(ready, "cursor", frame.position.coordinate);
       return;
     }
-    if (frame?.jump && (frame.duration || frame.minZoom != null)) {
+    if (frame?.jump) {
       cancelPending();
       updateDot(ready, "cursor", frame.position.coordinate);
       // Rebuilding the map layers after a style change must not replay the last flight.
@@ -339,7 +354,7 @@ export function MapboxCanvas({ provider, styleURL, terrain, textured, hideContro
       lastFlight.current = frame;
       const target = {
         center: position(frame.position.coordinate), bearing: frame.heading,
-        ...(frame.minZoom != null && { zoom: Math.max(ready.getZoom(), mapboxZoom(frame.minZoom)) }),
+        zoom: Math.max(ready.getZoom(), profileZoomLevel),
       };
       if (!frame.duration) {
         ready.jumpTo(target);
@@ -349,7 +364,6 @@ export function MapboxCanvas({ provider, styleURL, terrain, textured, hideContro
       if (terrain) ready.easeTo(flight);
       else ready.flyTo(flight);
     } else if (point && follow) {
-      if (frame?.jump) cancelPending();
       moveTo(followTarget ?? { coordinate: point, distance: hover.distance ?? 0 });
     } else {
       cancelPending();

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, createContext, forwardRef, useImperativeHandle, useLayoutEffect, type ReactNode } from "react";
-import { mount } from "./dom";
+import { expectDelayedPlayback, mount } from "./dom";
 import { points, route } from "./fixture";
 import { previewHeading } from "../packages/react-route-profile/src/useRouteCamera";
 import { createProfilePath } from "../packages/react-route-profile/src/profilePath";
@@ -13,9 +13,10 @@ const setBarStyle = mock();
 const setMarkerCoordinates = mock();
 let reduceMotion = true;
 const scrollTo = mock();
-const getCamera = mock(async () => ({
+const readCamera = async () => ({
   center: { latitude: 50.2, longitude: 22.1 }, zoom: 16, altitude: 500, heading: 0, pitch: 0,
-}));
+});
+const getCamera = mock(readCamera);
 type Coordinate = { latitude: number; longitude: number };
 type ResponderEvent = { nativeEvent: { locationX: number; locationY?: number; pageX?: number; pageY?: number } };
 type NativeProps = {
@@ -172,7 +173,7 @@ beforeEach(() => {
   setMarkerCoordinates.mockClear();
   reduceMotion = true;
   scrollTo.mockClear();
-  getCamera.mockClear();
+  getCamera.mockImplementation(readCamera).mockClear();
   dimensions = { width: 390, height: 820 };
   chartSize = { width: 360, height: 180 };
   view = mount();
@@ -390,12 +391,13 @@ test("autoPlay waits for Google Maps, takes priority over GPS and respects a man
       onMapReady={ready} userLocation={{ latitude: 50, longitude: 22 }} />
   );
   const pause = () => view.container.querySelector<HTMLButtonElement>('[aria-label="Pause route"]');
+  getCamera.mockImplementation(async () => ({ ...await readCamera(), ...setCamera.mock.calls.at(-1)?.[0] }));
   await render(2200);
   expect(mountedCamera.center).toEqual({ latitude: 49, longitude: 21 });
   expect(pause()).toBeNull();
   await act(async () => camera.onMapReady!());
   expect(ready).toHaveBeenCalledTimes(1);
-  expect(pause()).toBeTruthy();
+  await expectDelayedPlayback(pause);
   expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({
     center: { latitude: 49, longitude: 21 }, zoom: 16,
   }));
@@ -404,10 +406,10 @@ test("autoPlay waits for Google Maps, takes priority over GPS and respects a man
   await act(async () => camera.onMapReady!());
   expect(pause()).toBeNull();
   await render(0);
-  expect(pause()).toBeTruthy();
+  await expectDelayedPlayback(pause);
   expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({ center: { latitude: 48, longitude: 20 } }));
   await render(2200);
-  expect(pause()).toBeTruthy();
+  await expectDelayedPlayback(pause);
   expect(view.container.textContent).toContain("Elevation: 800 m");
   await render(4000);
   expect(pause()).toBeNull();
@@ -415,7 +417,7 @@ test("autoPlay waits for Google Maps, takes priority over GPS and respects a man
   await render(1);
   expect(pause()).toBeNull();
   await render();
-  expect(pause()).toBeTruthy();
+  await expectDelayedPlayback(pause);
   expect(view.container.textContent).toContain("Elevation: 415 m");
   await render(undefined, false);
   expect(pause()).toBeNull();
@@ -574,7 +576,7 @@ test("synchronizes chart gestures, map taps, and accessible chart actions", asyn
   expect(controls.onStartShouldSetResponder?.()).toBe(true);
   await tapProfile(210);
   expect(active()).toBe("49");
-  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 49, longitude: 21 } });
+  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 49, longitude: 21 }, zoom: 16 });
   const header = view.container.querySelector("button[aria-label='Expand route profile']")?.parentElement;
   expect(header?.textContent).toContain("2 km 200 m · Elevation: 800 m · Ridge");
   expect(header?.textContent).toContain("Asphalt (0 km - 2.4 km) · A12 (0 km - 4 km)");
@@ -593,7 +595,7 @@ test("synchronizes chart gestures, map taps, and accessible chart actions", asyn
   await act(async () => { view.container.querySelector("[data-marker='Ridge']")?.click(); });
   expect(active()).toBe("49");
   expect(controls.accessibilityValue?.now).toBe(points[1].distance);
-  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 49, longitude: 21 } });
+  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 49, longitude: 21 }, zoom: 16 });
   expect(animateCamera).not.toHaveBeenCalled();
 });
 
@@ -893,6 +895,7 @@ test("can start embedded and keeps the selected point and camera across fullscre
   expect(dialog()).toBeNull();
   expect(view.container.querySelector("[data-status-style]")).toBeNull();
   await act(async () => camera.onPress({ nativeEvent: { coordinate: { latitude: 49, longitude: 21 } } }));
+  getCamera.mockClear();
   await act(async () => button("Open route map fullscreen")!.click());
   expect(dialog()?.getAttribute("data-presentation")).toBe("fullScreen");
   expect(view.container.querySelector("[data-status-style=light-content]")).toBeTruthy();
@@ -1649,6 +1652,27 @@ test("the Mapbox style picker opens offline maps before the first download and r
   expect(dismiss).toHaveBeenCalledTimes(1);
 });
 
+test("dragging reads zoom once, raises the overview to playback zoom and keeps closer taps", async () => {
+  await view.render(<RouteMap route={route} defaultFullscreen={false} />);
+  getCamera.mockResolvedValueOnce({ ...await readCamera(), zoom: 11 });
+  await startDrag(210);
+  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 49, longitude: 21 }, zoom: 15 });
+  await startDrag(350);
+  expect(getCamera).toHaveBeenCalledTimes(1);
+  await tapProfile(60);
+  expect(setCamera).toHaveBeenLastCalledWith({ center: { latitude: 48, longitude: 20 }, zoom: 16 });
+});
+
+test("a late zoom read cannot move the camera after the user interrupts a drag", async () => {
+  await view.render(<RouteMap route={route} defaultFullscreen={false} />);
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof readCamera>>>();
+  getCamera.mockReturnValueOnce(pending.promise);
+  await startDrag(210);
+  await act(async () => camera.onTouchStart());
+  await act(async () => pending.resolve({ ...await readCamera(), zoom: 11 }));
+  expect(setCamera).not.toHaveBeenCalled();
+});
+
 test("native taps fly once on release, while drags and surface labels do not launch flights", async () => {
   reduceMotion = false;
   await view.render(<RouteMap route={route} defaultFullscreen={false} />);
@@ -1723,7 +1747,7 @@ function pivotFlightFixture(autoPlay = false) {
 }
 
 test("Mapbox autoPlay flies from the requested waypoint after the native map is ready", async () => {
-  const { render, ready } = pivotFlightFixture(true);
+  const { render, ready, change } = pivotFlightFixture(true);
   await render();
   expect(view.container.querySelector('[aria-label="Pause route"]')).toBeNull();
   let now = 0;
@@ -1734,12 +1758,19 @@ test("Mapbox autoPlay flies from the requested waypoint after the native map is 
     return 42;
   });
   try {
+    await change(180, 12, [20, 48]);
     await ready();
-    expect(view.container.querySelector('[aria-label="Pause route"]')).toBeTruthy();
+    expect(view.container.querySelector('[aria-label="Pause route"]')).toBeNull();
+    await act(async () => tick(now));
     expect(setCamera).toHaveBeenLastCalledWith(expect.objectContaining({
-      centerCoordinate: [20.04, 48], animationMode: "easeTo", levelFlight: true,
-      heading: expect.any(Number), zoomLevel: 14,
+      centerCoordinate: [20.04, 48], animationDuration: 0, heading: expect.any(Number), zoomLevel: 14,
     }));
+    await change(setCamera.mock.calls.at(-1)?.[0].heading, 14, [20.04, 48]);
+    await act(async () => { await Bun.sleep(120); });
+    expect(view.container.querySelector('[aria-label="Pause route"]')).toBeNull();
+    now = 650;
+    await act(async () => { await Bun.sleep(120); });
+    expect(view.container.querySelector('[aria-label="Pause route"]')).toBeTruthy();
     now = 950;
     await act(async () => tick(now));
     expect(view.container.querySelector('[data-testid="playback-pivot"]')).toBeTruthy();
@@ -1832,7 +1863,7 @@ test("Mapbox flies to the pivot and automatically rotates in the same camera com
   const flight = setCamera.mock.calls[0][0];
   expect(flight.animationMode).toBe("easeTo");
   expect(flight.levelFlight).toBe(true);
-  expect(flight.zoomLevel).toBe(12);
+  expect(flight.zoomLevel).toBe(14);
   expect(flight.heading).toBeCloseTo(0);
   expect(flight.centerCoordinate).toEqual([20.04, 48]);
   expect(flight.pitch).toBeUndefined();
@@ -1846,7 +1877,7 @@ test("Mapbox flies to the pivot and automatically rotates in the same camera com
   await tapProfile(350);
   expect(setCamera.mock.calls.at(-1)?.[0].heading).toBeUndefined();
   expect(setCamera.mock.calls.at(-1)?.[0].animationMode).toBe("easeTo");
-  expect(setCamera.mock.calls.at(-1)?.[0].zoomLevel).toBe(12);
+  expect(setCamera.mock.calls.at(-1)?.[0].zoomLevel).toBe(14);
 });
 
 test("3D glides ignore all route elevations, including both endpoints", async () => {
@@ -1884,7 +1915,7 @@ test("interrupted Mapbox flights restore zoom but honor subsequent idle and gest
   expect(setCamera.mock.calls.at(-1)?.[0].levelFlight).toBeUndefined();
   await change(0, 13);
   await tapProfile(60);
-  expect(setCamera.mock.calls.at(-1)?.[0].zoomLevel).toBe(13);
+  expect(setCamera.mock.calls.at(-1)?.[0].zoomLevel).toBe(14);
   await idle();
   await change(0, 14);
   await tapProfile(210);

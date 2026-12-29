@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.10
+
+- Added `RouteConfig.profileWaypoint` to start a flyover at the selected pin, even when two pins share an elevation sample. Playback waits for the camera to settle and shows the paused pivot before moving.
+- Profile drags, taps and waypoint flights now use the same minimum zoom as playback and preserve closer views.
+- On routes with alternative tracks, playback follows the line with the elevation profile.
+
 ## 1.0.9
 
 - Added `RouteConfig.autoPlay` on native, web and Expo web. Start a flyover at `profileDistance` or at the beginning of the route once the map is ready.

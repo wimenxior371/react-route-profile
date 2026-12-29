@@ -1,6 +1,6 @@
 {
   "name": "react-route-profile",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "private": false,
   "type": "module",
   "packageManager": "bun@1.4.5",

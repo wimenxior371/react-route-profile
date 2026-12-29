@@ -2,6 +2,12 @@ import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { distanceBetweenCoordinates, type createProfilePath, type RouteCoordinate, type RoutePosition } from "./profilePath";
 
 export const CAMERA_STEP_MS = 120;
+
+// Profile gestures and playback use Google zoom levels. Keep a closer user zoom.
+export const PROFILE_MIN_ZOOM = 15;
+export function profileZoom(current = 0) {
+  return Math.max(PROFILE_MIN_ZOOM, current);
+}
 const CAMERA_LATERAL_TOLERANCE_METERS = 50;
 const PREVIEW_TOLERANCE = 0.03;
 const MIN_PAN_METERS = CAMERA_LATERAL_TOLERANCE_METERS * PREVIEW_TOLERANCE;

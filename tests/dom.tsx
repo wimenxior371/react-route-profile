@@ -1,3 +1,4 @@
+import { expect } from "bun:test";
 import { Window } from "happy-dom";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -55,6 +56,16 @@ Object.defineProperties(window.HTMLElement.prototype, {
 window.HTMLElement.prototype.getBoundingClientRect = function () {
   return new window.DOMRect(0, 0, 640, 240);
 };
+
+// Autoplay must first render a paused pivot. Wait for the observable
+// transition so a slow test machine does not need an exact timer schedule.
+export async function expectDelayedPlayback(pauseButton: () => unknown) {
+  expect(pauseButton()).toBeNull();
+  for (let i = 0; i < 30 && !pauseButton(); i++) {
+    await act(async () => { await Bun.sleep(50); });
+  }
+  expect(pauseButton()).toBeTruthy();
+}
 
 export function mount() {
   const container = document.createElement("div");

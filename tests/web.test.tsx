@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, useEffect, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
-import { document, mount, ResizeObserverStub, window } from "./dom";
+import { document, expectDelayedPlayback, mount, ResizeObserverStub, window } from "./dom";
 import { points, route } from "./fixture";
 
 let mapState = "success";
@@ -35,11 +35,17 @@ class MapStub {
     remove: removeFeature,
     addGeoJson,
   };
-  getCenter() { return { lat: () => 48, lng: () => 20 }; }
+  private center = { lat: 48, lng: 20 };
+  private zoom = 11;
+  getCenter() { return { lat: () => this.center.lat, lng: () => this.center.lng }; }
   getHeading() { return 350; }
-  getZoom() { return 11; }
+  getZoom() { return this.zoom; }
   getRenderingType() { return "VECTOR"; }
-  moveCamera = moveCamera;
+  moveCamera(options: { center: { lat: number; lng: number }; zoom?: number }) {
+    this.center = options.center;
+    this.zoom = options.zoom ?? this.zoom;
+    moveCamera(options);
+  }
   setOptions = setCamera;
   setCenter = setCenter;
   setZoom = setZoom;
@@ -69,7 +75,10 @@ const google = { maps: {
   ControlPosition: { TOP_LEFT: 1 },
   SymbolPath: { CIRCLE: 0 },
   CollisionBehavior: { REQUIRED_AND_HIDES_OPTIONAL: "required" },
-  event: { trigger: resizeMap },
+  event: { trigger: resizeMap, addListenerOnce(_map: unknown, event: string, callback: () => void) {
+    if (event === "idle") callback();
+    return { remove() {} };
+  } },
   Marker: MarkerStub,
   Size: class {},
 } };
@@ -193,13 +202,13 @@ test("web and Expo web autoPlay from a sample once, including on route changes",
     const render = (profileDistance?: number, id = route.id, autoPlay = true) =>
       view.render(<Map route={{ ...route, id, profileDistance, autoPlay }} apiKey="test" />);
     await render(2200);
-    expect(pause()).toBeTruthy();
+    await expectDelayedPlayback(pause);
     expect(moveCamera).toHaveBeenLastCalledWith(expect.objectContaining({ center: { lat: 49, lng: 21 }, zoom: 15 }));
     await act(async () => pause()!.click());
     await render(2200);
     expect(pause()).toBeNull();
     await render(2200, "another");
-    expect(pause()).toBeTruthy();
+    await expectDelayedPlayback(pause);
     await render(4000, "another");
     expect(pause()).toBeNull();
     expect(setPosition).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
@@ -208,11 +217,11 @@ test("web and Expo web autoPlay from a sample once, including on route changes",
     await render(0, route.id, false);
     expect(pause()).toBeNull();
     await render(0);
-    expect(pause()).toBeTruthy();
+    await expectDelayedPlayback(pause);
     expect(moveCamera).toHaveBeenLastCalledWith(expect.objectContaining({ center: { lat: 48, lng: 20 } }));
     await view.render(null);
   }
-});
+}, 10000);
 
 test("web maps focus exact profile distances and allow subsequent pointer selections", async () => {
   for (const Map of [RouteMap, ExpoWebRouteMap]) {
@@ -398,10 +407,10 @@ test("follows the portrait pivot on the map when dragging a short route", async 
 
   await dragTo(90);
   expect(setPosition).toHaveBeenLastCalledWith({ lat: 48, lng: 20 });
-  expect(setCenter).toHaveBeenLastCalledWith({ lat: 48, lng: 20 });
+  expect(moveCamera).toHaveBeenLastCalledWith({ center: { lat: 48, lng: 20 }, zoom: 15 });
   await dragTo(550);
   expect(setPosition).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
-  expect(setCenter).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
+  expect(moveCamera).toHaveBeenLastCalledWith({ center: { lat: 50, lng: 22 } });
   expect(view.container.textContent).toContain("40 km");
 });
 
@@ -420,7 +429,7 @@ test("scrolls portrait profiles from ten stops and keeps the elevation axis outs
     viewport.dispatchEvent(new window.Event("scroll"));
   });
   expect(setPosition).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
-  expect(setCenter).toHaveBeenLastCalledWith({ lat: 50, lng: 22 });
+  expect(moveCamera).toHaveBeenLastCalledWith({ center: { lat: 50, lng: 22 }, zoom: 15 });
   expect(view.container.textContent).toContain("40 km");
 });
 
@@ -690,7 +699,11 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
       listeners.get("rotate")?.({});
     };
     getBearing() { return bearing; }
-    getZoom() { return 12; }
+    getZoom() { return jumpTo.mock.calls.at(-1)?.[0]?.zoom ?? 12; }
+    getCenter() {
+      const [lng, lat] = jumpTo.mock.calls.at(-1)?.[0]?.center ?? [20, 48];
+      return { lat, lng };
+    }
     removeLayer = removeLayer;
     remove = remove;
     jumpTo = jumpTo;
@@ -938,6 +951,7 @@ test("Mapbox validates public tokens, renders route geometry, and releases the m
   expect(view.container.querySelector('[aria-label="Pause route"]')).toBeNull();
   await act(async () => listeners.get("style.load")!({}));
   expect(jumpTo).toHaveBeenLastCalledWith(expect.objectContaining({ center: [21, 49], zoom: 14 }));
+  await expectDelayedPlayback(() => view.container.querySelector('[aria-label="Pause route"]'));
   await rotate("Pause route");
   await view.render(<RouteMap route={preview} provider={provider} mapType={MapboxMapType.SatelliteStreets} />);
   await act(async () => listeners.get("style.load")!({}));

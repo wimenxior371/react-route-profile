@@ -26,7 +26,8 @@ import type { RouteConfig } from "../types";
 import { ElevationChart, type ChartSelection } from "./ElevationChart";
 import { ProfileDetails } from "./ProfileDetails";
 import { PlaybackControls } from "./PlaybackControls";
-import { useAutoPlay, useRoutePlayback, type PlaybackFrame, type RoutePlayback } from "../useRoutePlayback";
+import { profileZoom } from "../useRouteCamera";
+import { waitForPivot, useAutoPlay, useRoutePlayback, type PlaybackFrame, type RoutePlayback } from "../useRoutePlayback";
 import { distanceBetweenCoordinates } from "../profilePath";
 import { MapboxCanvas, type MapboxProvider } from "./MapboxCanvas";
 import { useProfileCamera, type MapHandle, type MarkerHandle } from "./useProfileCamera";
@@ -166,30 +167,33 @@ function RouteMapContent({
   const hideMapAccessibility = (isFullscreen && expanded) || Boolean(showPicker);
   const currentFocus = focus?.routeId === route.id ? focus : undefined;
   const selected = getProfileSample(points, currentFocus?.distance);
-  const requestedPoint = getOpeningSample(points, route);
+  const requestedPoint = useMemo(() => getOpeningSample(points, route, waypoints),
+    [points, waypoints, route.profileDistance, route.profileWaypoint, route.autoPlay]);
   const requestedDistance = requestedPoint?.distance;
   const routeMarker = currentFocus && profileCamera.markerCoordinate;
   const playback = useRoutePlayback(route.id, prepared, currentFocus?.frame?.distance ?? selected?.distance, (frame, settled) => {
     locationHandledForRoute.current = route.id;
     if (frame.jump && types.terrain) setAutomatic(true);
-    if (frame.jump) profileCamera.flyTo(frame.position, frame.heading, frame.duration, frame.minZoom);
+    if (frame.opening) profileCamera.showMarker(frame.position.coordinate);
+    else if (frame.jump) profileCamera.flyTo(frame.position, frame.heading, frame.duration);
     else if (settled) profileCamera.showMarker(frame.position.coordinate);
     setFocus({ routeId: route.id, distance: frame.point.distance, frame });
   }, !!currentFocus?.fromLocation, () => profileCamera.reduceMotion.current);
-  const { pause, subscribe } = playback;
+  const { pause, subscribe, opening, resume } = playback;
   // Queue the native camera command before the profile cursor's render work.
   useLayoutEffect(() => subscribe(({ position: { coordinate }, heading }) => {
     map.current?.setCamera({ center: coordinate, heading });
   }), [subscribe]);
   useEffect(() => {
-    if (!playback.playing) return;
+    if (!playback.playing && !opening) return;
     const subscription = AppState.addEventListener("change", state => {
       if (state !== "active") pause();
     });
     return () => subscription.remove();
-  }, [playback.playing, pause]);
+  }, [playback.playing, opening, pause]);
   const autoHeading = useMemo(() => {
-    if (!types.terrain || !automatic || !profilePath) return;
+    if (!types.terrain || !automatic || !profilePath || opening) return;
+    if (route.autoPlay && requestedPoint && !currentFocus?.frame && currentFocus?.distance === requestedDistance) return;
     if (currentFocus?.frame) {
       if (playback.playing) return;
       return currentFocus.frame.heading;
@@ -197,7 +201,7 @@ function RouteMapContent({
     const coordinate = selected ? { latitude: selected.lat, longitude: selected.lng } : userLocation;
     const position = coordinate && profilePath.nearest(coordinate, (selected?.distance ?? 0) / (maxDistance || 1));
     return profilePath.headingAhead(position?.distance);
-  }, [types.terrain, automatic, profilePath, selected, userLocation, maxDistance, currentFocus?.frame, playback.playing]);
+  }, [types.terrain, automatic, profilePath, selected, userLocation, maxDistance, currentFocus?.frame, playback.playing, opening, route.autoPlay, requestedPoint, currentFocus?.distance, requestedDistance]);
   const markerPosition = currentFocus?.frame?.position.coordinate ?? routeMarker;
   const mergedLocation = Boolean(userLocation && markerPosition &&
     distanceBetweenCoordinates(userLocation, markerPosition) <= MERGED_LOCATION_DISTANCE_METERS);
@@ -220,10 +224,11 @@ function RouteMapContent({
 
   // Snapshot the opening position before the first frame. Later GPS fixes must not move it.
   const openingCenter = useMemo(() => {
+    if (requestedPoint && route.autoPlay) return { latitude: requestedPoint.lat, longitude: requestedPoint.lng };
     if (requestedPoint) return positionOnRoute(requestedPoint).coordinate;
     if (userLocation) return profilePath?.nearest(userLocation, 0)?.coordinate ?? userLocation;
     return { latitude: lat, longitude: lng };
-  }, [route.id, requestedDistance, requestedPoint?.lat, requestedPoint?.lng]);
+  }, [route.id, requestedDistance, requestedPoint?.lat, requestedPoint?.lng, route.autoPlay]);
 
   // Reuse the Mapbox view between routes so it never loads a temporary camera outside the saved area.
   const previousCamera = useRef({ routeId: route.id, lat, lng, zoom, requestedDistance });
@@ -232,7 +237,7 @@ function RouteMapContent({
     previousCamera.current = { routeId: route.id, lat, lng, zoom, requestedDistance };
     if (previous.routeId !== route.id) {
       if (provider !== "google") map.current?.setCamera({ center: openingCenter, zoom });
-    } else if (requestedDistance !== undefined && previous.requestedDistance !== requestedDistance) {
+    } else if (requestedDistance !== undefined && previous.requestedDistance !== requestedDistance && (!route.autoPlay || requestedDistance === maxDistance)) {
       map.current?.setCamera({ center: openingCenter });
     } else if (!playback.playing && (previous.lat !== lat || previous.lng !== lng || previous.zoom !== zoom)) {
       map.current?.setCamera({ center: { latitude: lat, longitude: lng }, zoom });
@@ -252,7 +257,15 @@ function RouteMapContent({
     setReadyRoute(route.id);
     onMapReady?.();
   }, [route.id, onMapReady]);
-  useAutoPlay(route, requestedDistance, readyRoute === route.id, playback);
+  useAutoPlay(route, requestedPoint, readyRoute === route.id, playback);
+
+  useEffect(() => {
+    if (!opening) return;
+    return waitForPivot(opening, resume, async () => {
+      const pose = await map.current?.getCamera();
+      if (pose) return { center: pose.center, zoom: pose.zoom ?? 0, heading: pose.heading };
+    }, zoom => map.current?.setCamera({ center: opening.position.coordinate, zoom, heading: opening.heading }));
+  }, [opening, resume, provider === "google", route.id]);
 
   const focusOnLocation = useCallback((location: LatLng) => {
     locationHandledForRoute.current = route.id;
@@ -402,7 +415,8 @@ function RouteMapContent({
   }
 
   const initialCamera = useMemo(() => (fullscreen.routeId === route.id ? fullscreen.camera : undefined) ?? {
-    center: openingCenter, zoom, altitude: 0, heading: 0, pitch: 0,
+    center: openingCenter, zoom: requestedPoint && route.autoPlay ? profileZoom(zoom) : zoom,
+    altitude: 0, heading: 0, pitch: 0,
   }, [fullscreen.routeId, fullscreen.camera, route.id, openingCenter, zoom]);
   const stylePicker: MapTypePickerProps | undefined = styleOpen && types.control ? {
     ...types.control,

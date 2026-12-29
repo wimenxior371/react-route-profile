@@ -4,7 +4,7 @@ import { hasGoogleMaps } from "../example-native/googleConfig";
 import { buildMarkerIcon } from "../packages/react-route-profile/src/components/icons/buildMarkerIcon";
 import {
   computeMinMax, computeRoundedDomainAndTicks, findNearestPoint,
-  findNearestPointByCoordinates, getMaxDistance, getPointsWithElevation,
+  findNearestPointByCoordinates, getMaxDistance, getOpeningSample, getPointsWithElevation,
   getTicksForDistance, getNearestSampleIndex, isCloseCheck,
 } from "../packages/react-route-profile/src/components/RouteMap/ElevationChart/utils";
 import { getFeatures, getLinePositions, getRouteLines, getRouteMarkers, toPosition } from "../packages/react-route-profile/src/geojson";
@@ -37,6 +37,19 @@ describe("route and elevation data", () => {
         [{ latitude: 49, longitude: 21 }, "Ridge", false, false],
         [{ latitude: 50, longitude: 22 }, "Finish", false, true],
       ]);
+  });
+
+  test("two pins at the same profile distance keep their own coordinates", () => {
+    const extraPin = { geometry: { type: "Point", coordinates: [21.0002, 49.0001] } };
+    const { points: samples, waypoints } = prepareRoute({ features: [...getFeatures(route.geoJson), extraPin] });
+    const open = (profileWaypoint: number) => getOpeningSample(samples, {
+      ...route, profileDistance: 2200, profileWaypoint, autoPlay: true,
+    }, waypoints);
+    expect(open(1)).toEqual(points[1]);
+    expect(open(3)).toEqual({ ...points[1], lat: 49.0001, lng: 21.0002 });
+    expect(open(0)).toBe(samples[1]);
+    expect(open(99)).toBe(samples[1]);
+    expect(samples[1]).toEqual(points[1]);
   });
 
   test("sorts elevation samples without modifying the supplied route and ignores invalid samples", () => {

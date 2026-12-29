@@ -1,11 +1,12 @@
-import { useEffect, useRef, type CSSProperties, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import {
   DEFAULT_CENTER,
   DEFAULT_ZOOM_HORIZONTAL,
   DEFAULT_ZOOM_VERTICAL,
 } from "../../constants";
-import { deltaLongitude } from "../../profilePath";
-import { PLAYBACK_MIN_ZOOM, type PlaybackFrame } from "../../useRoutePlayback";
+import { deltaLongitude, type RouteCoordinate } from "../../profilePath";
+import { profileZoom } from "../../useRouteCamera";
+import { waitForPivot, type PlaybackFrame } from "../../useRoutePlayback";
 import { googleSurfaceRuns, routeLineColor } from "../../routeSurfaces";
 import type { PreparedRoute } from "../../prepareRoute";
 import { useTheme } from "../../theme-provider";
@@ -50,6 +51,8 @@ export const GoogleMapCanvas = ({
   const theme = useTheme();
   const { hover, setHover, playback } = useHover();
   const tracking = playback.playing && hover.frame?.jump === false;
+  const playbackOwnsCamera = useRef(false);
+  playbackOwnsCamera.current = !!hover.frame;
   const ref = useRef<HTMLDivElement | null>(null);
   const highlightMarkerRef = useRef<google.maps.Marker | null>(null);
   const cancelFlight = useRef<() => void>(undefined);
@@ -60,11 +63,13 @@ export const GoogleMapCanvas = ({
   const [points] = lines;
   const showStandardControl = standardGoogleControl && (builtInControls ?? true);
   const waypointStyle = useWaypointStyle();
-  const center = useProfileCenter(route, prepared) ?? route.center ?? DEFAULT_CENTER;
-  const zoom =
+  const [ready, setReady] = useState(false);
+  const center = useProfileCenter(route, prepared, ready) ?? route.center ?? DEFAULT_CENTER;
+  const defaultZoom =
     (isHorizontal && (route.zoomHorizontal || DEFAULT_ZOOM_HORIZONTAL)) ||
     route.zoomVertical ||
     DEFAULT_ZOOM_VERTICAL;
+  const zoom = route.autoPlay ? profileZoom(defaultZoom) : defaultZoom;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: we do not want to reinitiate the map on center, zoom update
   useEffect(() => {
@@ -84,6 +89,8 @@ export const GoogleMapCanvas = ({
       fullscreenControl: fullscreenControl ?? builtInControls ?? true,
       streetViewControl: false,
     });
+    const listener = window.google.maps.event.addListenerOnce(mapRef.current, "idle", () => setReady(true));
+    return () => listener.remove();
   }, []);
 
   useEffect(() => {
@@ -140,8 +147,11 @@ export const GoogleMapCanvas = ({
 
     const syncMapViewport = () => {
       window.google.maps.event.trigger(map, "resize");
-      map.setCenter(center);
-      map.setZoom(zoom);
+      // A late layout pass must not override the playback camera.
+      if (!playbackOwnsCamera.current) {
+        map.setCenter(center);
+        map.setZoom(zoom);
+      }
     };
 
     const resizeObserver = new ResizeObserver(() => {
@@ -297,10 +307,7 @@ export const GoogleMapCanvas = ({
   useEffect(() => subscribe(({ position, heading }) => {
     const map = mapRef.current;
     if (!map) return;
-    const center = { lat: position.coordinate.latitude, lng: position.coordinate.longitude };
-    const rotate = map.getRenderingType?.() === "VECTOR" && heading != null;
-    map.moveCamera({ center, ...(rotate && { heading }),
-      ...((map.getZoom() ?? 0) < PLAYBACK_MIN_ZOOM && { zoom: PLAYBACK_MIN_ZOOM }) });
+    followProfile(map, position.coordinate, heading);
   }), [mapRef, subscribe]);
 
   useEffect(() => {
@@ -309,6 +316,17 @@ export const GoogleMapCanvas = ({
     cancelFlight.current = cancel;
     return cancel;
   }, [hover.frame, mapRef]);
+
+  const { opening, resume } = playback;
+  useEffect(() => {
+    if (!opening) return;
+    return waitForPivot(opening, resume, async () => {
+      const map = mapRef.current;
+      const center = map?.getCenter();
+      if (!center) return;
+      return { center: { latitude: center.lat(), longitude: center.lng() }, zoom: map?.getZoom() ?? 0 };
+    });
+  }, [opening, resume, mapRef]);
 
   return (
     <div
@@ -325,6 +343,14 @@ export const GoogleMapCanvas = ({
   );
 };
 
+export function followProfile(map: google.maps.Map, point: RouteCoordinate, heading?: number) {
+  const current = map.getZoom();
+  const zoom = profileZoom(current);
+  const rotate = heading != null && map.getRenderingType?.() === "VECTOR";
+  map.moveCamera({ center: { lat: point.latitude, lng: point.longitude },
+    ...(rotate && { heading }), ...(zoom !== current && { zoom }) });
+}
+
 // Google panTo can snap across long distances. Drive the center and bearing together
 // so a flight to a distant waypoint takes the same time as the playback clock allows.
 function flyOver(map: google.maps.Map, frame: PlaybackFrame) {
@@ -332,9 +358,9 @@ function flyOver(map: google.maps.Map, frame: PlaybackFrame) {
   const origin = map.getCenter?.();
   const rotate = map.getRenderingType?.() === "VECTOR" && frame.heading != null;
   const fromZoom = map.getZoom();
-  const zoom = frame.minZoom != null ? Math.max(fromZoom ?? 0, frame.minZoom) : undefined;
+  const zoom = profileZoom(fromZoom);
   if (!origin || !frame.duration) {
-    map.moveCamera({ center: { lat, lng }, ...(rotate && { heading: frame.heading }), ...(zoom != null && { zoom }) });
+    map.moveCamera({ center: { lat, lng }, ...(rotate && { heading: frame.heading }), zoom });
     return;
   }
 
@@ -351,7 +377,7 @@ function flyOver(map: google.maps.Map, frame: PlaybackFrame) {
     map.moveCamera({
       center: { lat: fromLat + (lat - fromLat) * progress, lng: fromLng + dx * progress },
       ...(rotate && { heading: heading + turn * progress }),
-      ...(zoom != null && fromZoom != null && { zoom: fromZoom + (zoom - fromZoom) * progress }),
+      ...(fromZoom != null && { zoom: fromZoom + (zoom - fromZoom) * progress }),
     });
     if (t < 1) id = requestAnimationFrame(advance);
   }

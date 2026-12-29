@@ -96,7 +96,7 @@ export const findNearestPointByCoordinates = (
 };
 
 export const findNearestPoint = (
-  points: ElevationPoint[],
+  points: readonly ElevationPoint[],
   target: [number, number]
 ): ElevationPoint | null => {
   if (!points.length) return null;
@@ -125,9 +125,16 @@ export const isCloseCheck = (
   );
 };
 
-export function getOpeningSample(points: readonly ElevationPoint[], route: RouteConfig) {
-  if (route.profileDistance === undefined && route.autoPlay) return points[0];
-  return getProfileSample(points, route.profileDistance);
+export function getOpeningSample(points: readonly ElevationPoint[], route: RouteConfig,
+  waypoints: ReturnType<typeof getRouteMarkers>) {
+  const point = route.profileDistance === undefined && route.autoPlay ? points[0] : getProfileSample(points, route.profileDistance);
+  const pin = route.profileWaypoint == null ? undefined : waypoints[route.profileWaypoint];
+  if (!point || !pin) return point;
+  const { latitude: lat, longitude: lng } = pin.coordinate;
+  // Ignore stale or mismatched waypoint indices supplied by a deep link.
+  if (findNearestPoint(points, [lat, lng]) !== point &&
+      !(pin.first && point === points[0]) && !(pin.last && point === points[points.length - 1])) return point;
+  return { ...point, lat, lng };
 }
 
 export function getProfileSample(points: readonly ElevationPoint[], distance?: number) {

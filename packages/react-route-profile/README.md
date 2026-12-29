@@ -229,7 +229,7 @@ On web and native, use the chevron beside the profile fullscreen button to colla
 
 ### Route playback
 
-Press **Play** in the profile header to fly along the route. Starting or resuming playback zooms in to level 15 (Mapbox 14) unless you’re already closer. Offline map limits still apply. The camera turns toward the route ahead on maps that support rotation. **Pause** keeps the current position. Press **Play** at the finish to start over.
+Press **Play** in the profile header to fly along the route. Playback and waypoint flights zoom in to level 15 (Mapbox 14) unless you’re already closer. Native and Expo web use the same rule when you tap or drag the profile. Offline map limits still apply. The camera turns toward the route ahead on maps that support rotation. **Pause** keeps the current position. Press **Play** at the finish to start over.
 
 **Previous** and **Next** fly to the preceding or following waypoint, including the start and finish. Playback resumes when the camera arrives and stops at the finish. Reduce Motion skips the flight.
 
@@ -253,7 +253,14 @@ To start a flyover at the selected sample, set `autoPlay` on the route.
 <RouteMap apiKey={mapsJavaScriptKey} route={{ ...route, profileDistance: sample.distance, autoPlay: true }} />
 ```
 
-Playback starts once the map is ready. Omit `profileDistance` to start at the beginning. A distance without an exact match leaves playback paused. Selecting the finish keeps the pivot there. Changing the route or the selected distance starts a new preview. Rerendering the same selection preserves a manual pause. Set `autoPlay` to `false` to pause, then back to `true` to replay the selection.
+If the pin is between elevation samples, also pass `profileWaypoint`. This is the zero-based index among valid GeoJSON Point features in route order. Use the nearest sample’s distance for `profileDistance`. Two waypoint indices can select different pins at the same profile distance. A missing or mismatched index falls back to the sample.
+
+```tsx
+<RouteMap apiKey={mapsJavaScriptKey}
+  route={{ ...route, profileDistance: sample.distance, profileWaypoint: waypointIndex, autoPlay: true }} />
+```
+
+The map opens with the pivot paused at the selection. Playback starts after the camera has held the target for 600 ms. Omit `profileDistance` to start at the beginning. A distance without an exact match leaves playback paused. Selecting the finish keeps the pivot there. Changing the route or the selected distance starts a new preview. Rerendering the same selection preserves a manual pause. Set `autoPlay` to `false` to pause, then back to `true` to replay the selection.
 
 Pass a PartialTheme to customize colors, marker styles, line styles, and typography. The package exports the default theme as a starting point.
 

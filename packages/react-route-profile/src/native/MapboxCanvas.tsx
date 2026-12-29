@@ -181,6 +181,8 @@ function LoadedMap({ provider, mapType, styleURL, terrain, textured, routeId, su
   }, [SDK, styleURL, textured, colors.primaryMuted, map, terrain, shape, overlay, surfaceAnchor]);
   useImperativeHandle(mapRef, () => ({
     getCamera: async () => snapshot.current,
+    // A flight can be interrupted while the camera is temporarily zoomed out.
+    profileZoomSnapshot: () => flightZoom.current == null ? snapshot.current.zoom : flightZoom.current + 1,
     animateCamera: ({ center, heading, zoom }, options) => {
       if (!center || !camera.current) return;
       const from = snapshot.current;

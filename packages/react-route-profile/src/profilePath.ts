@@ -97,7 +97,8 @@ export function createProfilePath(lines: readonly (readonly RouteCoordinate[])[]
   }
 
   return {
-    nearest(coordinate: RouteCoordinate, routeFraction: number): RoutePosition {
+    total,
+    nearest(coordinate: RouteCoordinate, routeFraction: number, maxDeviation = 1): RoutePosition {
       const y = mercatorY(coordinate.latitude);
       const preferredDistance = clampFraction(routeFraction) * total;
       let nearest = segments[0];
@@ -106,6 +107,9 @@ export function createProfilePath(lines: readonly (readonly RouteCoordinate[])[]
       let hintError = Infinity;
 
       for (const segment of segments) {
+        // A loop can pass the same junction twice. Search near the selected visit.
+        if (segment.distance > preferredDistance + total * maxDeviation) break;
+        if (segment.distance + segment.length < preferredDistance - total * maxDeviation) continue;
         const x = deltaLongitude(segment.start.longitude, coordinate.longitude);
         const offsetY = y - segment.y;
         const fraction = clampFraction((x * segment.dx + offsetY * segment.dy) / (segment.dx ** 2 + segment.dy ** 2));

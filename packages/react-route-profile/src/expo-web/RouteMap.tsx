@@ -14,7 +14,7 @@ import Loader from "../components/Loader";
 import { findNearestPoint } from "../components/RouteMap/ElevationChart/utils";
 import { MapboxCanvas } from "../components/RouteMap/MapboxCanvas";
 import type { Provider } from "../components/RouteMap/types";
-import { GoogleMapCanvas } from "../components/RouteMap/GoogleMapCanvas";
+import { followProfile, GoogleMapCanvas } from "../components/RouteMap/GoogleMapCanvas";
 import { useChartFullscreen } from "../components/RouteMap/hooks/useChartFullscreen";
 import { useExpoWebFullscreen } from "./useExpoWebFullscreen";
 import { useResponsiveRouteMapTheme } from "../components/RouteMap/hooks/useResponsiveRouteMapTheme";
@@ -196,7 +196,7 @@ function ExpoWebMapCanvas({ userLocation, ...canvas }: ComponentProps<typeof Goo
   }, []);
 
   const applyPosition = useCallback((map: google.maps.Map, marker: RouteCoordinate, center?: RouteCoordinate) => {
-    if (center) map.setCenter({ lat: center.latitude, lng: center.longitude });
+    if (center) followProfile(map, center);
     movingMarker.current?.setPosition({ lat: marker.latitude, lng: marker.longitude });
   }, []);
 

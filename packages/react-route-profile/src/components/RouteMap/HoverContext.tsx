@@ -54,11 +54,11 @@ export const HoverProvider = ({ children, routeId, prepared }: {
   const clearHover = useCallback(() => setHover({}), [setHover]);
 
   useEffect(() => {
-    if (!playback.playing) return;
+    if (!playback.playing && !playback.opening) return;
     const hide = () => { if (document.hidden) pause(); };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
-  }, [playback.playing, pause]);
+  }, [playback.playing, playback.opening, pause]);
 
   const value = { hover, setHover, clearHover, playback };
 
@@ -78,7 +78,9 @@ export const useHover = () => {
 export function useProfileCenter(route: RouteConfig, prepared: PreparedRoute, ready = true) {
   const { setHover, clearHover, playback } = useHover();
   const previousRoute = useRef(route.id);
-  const { lat, lng, distance } = getOpeningSample(prepared.points, route) ?? {};
+  const sample = useMemo(() => getOpeningSample(prepared.points, route, prepared.waypoints),
+    [prepared, route.profileDistance, route.profileWaypoint, route.autoPlay]);
+  const { lat, lng, distance } = sample ?? {};
   useEffect(() => {
     if (distance !== undefined) {
       setHover({ lat, lng, distance, source: HoverStateChangeSource.Map });
@@ -88,7 +90,7 @@ export function useProfileCenter(route: RouteConfig, prepared: PreparedRoute, re
     previousRoute.current = route.id;
   }, [route.id, distance, lat, lng, setHover, clearHover]);
 
-  useAutoPlay(route, distance, ready, playback);
+  useAutoPlay(route, sample, ready, playback);
 
   return useMemo(() => lat === undefined || lng === undefined ? undefined : { lat, lng },
     [route.id, distance, lat, lng]);
